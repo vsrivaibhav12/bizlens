@@ -88,6 +88,11 @@ describe('story: customers', () => {
     }
     expect(story.customers.actions.map((a) => a.text).join(' ')).not.toMatch(/chase|remind|\bcall\b|follow up/i);
   });
+  it('does not price customer concentration as a saving', () => {
+    const a = story.customers.actions.find((x) => /concentration/i.test(x.text));
+    expect(a).toBeDefined();
+    expect(a!.impactPerYear).toBeNull();
+  });
   it('quotes the largest customer share and money owed', () => {
     expect(story.customers.answer.figures.map((f) => f.key)).toEqual(['topCustomerShare', 'totalOutstanding', 'totalOverdue']);
   });

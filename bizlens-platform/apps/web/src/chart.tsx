@@ -2,9 +2,9 @@ import { useEffect, useRef } from 'react';
 import * as echarts from 'echarts/core';
 import type { Slice } from './story';
 import { BarChart, LineChart, PieChart, ScatterChart } from 'echarts/charts';
-import { GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, MarkAreaComponent } from 'echarts/components';
+import { GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, MarkAreaComponent, MarkPointComponent } from 'echarts/components';
 import { CanvasRenderer, SVGRenderer } from 'echarts/renderers';
-echarts.use([BarChart, LineChart, PieChart, ScatterChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, MarkAreaComponent, CanvasRenderer, SVGRenderer]);
+echarts.use([BarChart, LineChart, PieChart, ScatterChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, MarkAreaComponent, MarkPointComponent, CanvasRenderer, SVGRenderer]);
 
 /** One colour per job, in a fixed order. Never recoloured by rank. */
 export const COLORS = { var: '#257de0', fix: '#f47230', profit: '#00b894', tax: '#6a4ce2', other: '#f2a600', grey: '#b9c2cf', ink: '#121a2a', brand: '#0b6e63', red: '#c4351f', line: '#dfe5ec', soft: '#edf1f5', text: '#5d6b82',

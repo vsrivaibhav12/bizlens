@@ -1,64 +1,40 @@
 import { useState } from 'react';
 import type { TabProps } from '../pages/Workspace';
 import { api } from '../api';
-import { Chart, COLORS, waterfall } from '../chart';
-import { dateLabel, inr, monthLabel, parseNum, typeInr } from '../fmt';
-import { Est, Fcst, Fig, How, Page, Panel, Strip, Tabs } from '../kit';
-import { Notice, useTrace } from '../ui';
+import { Chart, COLORS } from '../chart';
+import { dateLabel, inr, parseNum, typeInr } from '../fmt';
+import { Fig, Panel, QuestionPage, Skeleton, Strip } from '../kit';
+import { useTrace } from '../ui';
 
-export function CashOutlook({ c, a, reload }: TabProps) {
-  const [view, setView] = useState<'weeks' | 'months'>('weeks');
-  const b = a.bridge, c13 = a.cash13, f = a.forecast, ln = a.loan, rw = a.runway, o = a.owner, trace = useTrace();
-  const steps = b.steps.map((s: any) => ({ name: s.label, value: s.amount, total: s.kind === 'start' || s.kind === 'end', color: s.kind === 'start' || s.kind === 'end' ? COLORS.grey : s.kind === 'profit' ? COLORS.profit : s.amount >= 0 ? COLORS.brand : COLORS.fix }));
-  const wk = c13.weeks, cons = c13.conservative;
-  const wkChart = {
-    legend: { top: 0, right: 0, itemWidth: 14, itemHeight: 8 }, tooltip: { trigger: 'axis', valueFormatter: (v: any) => inr(v) },
-    xAxis: { type: 'category', data: wk.map((w: any) => `W${w.week}`), axisLabel: { color: '#5d6b82' } },
-    series: [
-      { name: 'Expected', type: 'line', data: wk.map((w: any) => w.closing), symbol: 'circle', symbolSize: 5, lineStyle: { width: 2.5, type: 'dashed', color: COLORS.var }, itemStyle: { color: COLORS.var }, markLine: { silent: true, symbol: 'none', lineStyle: { color: COLORS.red }, label: { formatter: 'No cash' }, data: [{ yAxis: 0 }] } },
-      ...(cons ? [{ name: 'If things go worse', type: 'line', data: cons.weeks.map((w: any) => w.closing), symbol: 'none', lineStyle: { width: 2, type: 'dotted', color: COLORS.fix }, itemStyle: { color: COLORS.fix } }] : [])
-    ]
-  };
-  const mo = f.months;
-  const moChart = {
-    legend: { show: false }, tooltip: { trigger: 'axis', formatter: (p: any[]) => { const i = p[0].dataIndex; return `<b>${monthLabel(mo[i])}</b> <span style="color:#1a5fb4">forecast</span><br/>Sales ${inr(f.sales.point[i])} (${inr(f.sales.low[i])} to ${inr(f.sales.high[i])})<br/>Profit ${inr(f.profit.point[i])}`; } },
-    xAxis: { type: 'category', data: mo.map(monthLabel), axisLabel: { color: '#5d6b82', hideOverlap: true } },
-    series: [
-      { type: 'line', data: f.sales.low, stack: 'b', symbol: 'none', lineStyle: { opacity: 0 }, silent: true },
-      { type: 'line', data: f.sales.high.map((h: number, i: number) => h - f.sales.low[i]), stack: 'b', symbol: 'none', lineStyle: { opacity: 0 }, areaStyle: { color: '#d9e8fb' }, silent: true },
-      { name: 'Sales', type: 'line', data: f.sales.point, symbol: 'none', lineStyle: { width: 2.4, type: 'dashed', color: COLORS.var } },
-      { name: 'Profit', type: 'line', data: f.profit.point, symbol: 'none', lineStyle: { width: 2.4, type: 'dashed', color: COLORS.profit } }
-    ]
-  };
-  const short = c13.firstShortfallWeek;
-  return <Page title="Cash & Outlook" sub="Where your profit went, what the next 13 weeks look like, and how far a year of trading could take you.">
-    <Strip cols={4}>
+export function CashOutlook({ c, a, story, reload }: TabProps) {
+  const s = story?.cash, trace = useTrace();
+  if (!s) return <Skeleton h={320} />;
+  const c13 = a.cash13, ln = a.loan, rw = a.runway, o = a.owner;
+  const line = s.cash ? {
+    grid: { left: 4, right: 24, top: 28, bottom: 4, containLabel: true },
+    tooltip: { trigger: 'axis', valueFormatter: (v: any) => inr(v) },
+    xAxis: { type: 'category', data: s.cash.weeks.map((w) => `Week ${w.week}`), axisLabel: { color: '#5d6b82', hideOverlap: true } },
+    series: [{
+      type: 'line', data: s.cash.weeks.map((w) => w.closing), symbol: 'none', lineStyle: { width: 2.5, color: COLORS.var },
+      markLine: { silent: true, symbol: 'none', lineStyle: { color: '#8794a8', type: 'dashed' }, label: { show: false }, data: [{ yAxis: 0 }] },
+      markPoint: { symbol: 'circle', symbolSize: 10, itemStyle: { color: s.cash.minCash < 0 ? COLORS.red : COLORS.brand }, label: { show: true, position: 'top', color: '#121a2a', formatter: (p: any) => `Lowest ${inr(p.value)}` }, data: [{ type: 'min' }] }
+    }]
+  } : null;
+  return <QuestionPage s={s}
+    figures={<Strip cols={2} className="lead-first">
+      <Fig label="Lowest cash, next 13 weeks" value={inr(c13.minCash)} tone={c13.minCash < 0 ? 'bad' : ''} sub={`in week ${c13.minWeek}`} />
       <Fig label="Cash and bank" value={inr(rw.cash)} onClick={() => trace.figure('cash', 'Cash and bank')} sub={`as of ${dateLabel(c13.asOf)}`} />
-      <Fig label="Lowest cash, next 13 weeks" value={inr(c13.minCash)} tone={c13.minCash < 0 ? 'bad' : ''} sub={`in week ${c13.minWeek}`} badge={<Fcst />} />
-      <Fig label="If sales stopped" value={rw.months != null ? `${rw.months.toFixed(1)} months` : '—'} sub={`Cash covers fixed costs and loan payments of ${inr(rw.committedPerMonth)} a month`} />
       <Fig label="Loan payment cover" value={ln.value != null ? `${ln.value.toFixed(1)}×` : 'No loan'} tone={ln.value != null && ln.value < 1.25 ? 'warn' : ''} sub={ln.value != null ? `Earnings ${inr(ln.earnings)} vs payments ${inr(ln.obligations)}` : undefined} />
-    </Strip>
-    {short != null && <Notice tone="bad">On the expected path, cash runs out in week {short}. Look at who owes you and which payments can move.</Notice>}
-    <Panel title="Where did your profit go?" sub={b.headline}>
-      <Chart height={300} option={waterfall(steps)} label="Profit to change in cash" />
-      <How><p>Profit is not cash. Money owed by customers, stock bought, equipment, loan repayments and withdrawals all move cash without touching profit. This bridge goes from profit to the actual change in your bank balance using your opening and closing balance sheets.</p>{Math.abs(b.residual) > 1 && <p>Unexplained difference: {inr(b.residual)}.</p>}</How>
-    </Panel>
-    <Panel title="What lies ahead" sub={view === 'weeks' ? 'Cash week by week. The dotted line assumes slower payers, lower collection odds and 10% lower sales.' : 'Sales and profit for the next 12 months with the likely range.'} right={<Tabs value={view} onChange={setView} options={[['weeks', 'Next 13 weeks'], ['months', 'Next 12 months']]} />}>
-      <div className="row wrap" style={{ marginBottom: 8 }}><Fcst /><span className="sub">Forecasts are not recorded figures.</span></div>
-      {view === 'weeks' ? <>
-        <Chart height={290} option={wkChart} label="Weekly closing cash, expected and worse case" />
-        {cons && <p className="sub">Worse case: lowest cash {inr(cons.minCash)} in week {cons.minWeek}{cons.firstShortfallWeek ? `; cash runs out in week ${cons.firstShortfallWeek}` : '; it stays above zero'}.</p>}
-        {c13.topCollectionRisks.length > 0 && <><h4>Money you expect but may not get on time</h4><table className="dt plainrows"><tbody>{c13.topCollectionRisks.slice(0, 5).map((r: any) => <tr key={r.customer} onClick={() => { window.location.hash = `#/c/${c.id}/customers`; }}><td className="nm">{r.customer}</td><td className="r">{inr(r.amount)}</td><td>{Math.round(r.probability * 100)}% likely by {dateLabel(r.expected)}</td></tr>)}</tbody></table></>}
-        <How title="What is this based on?"><ul>{c13.assumptions.map((x: string) => <li key={x}>{x}</li>)}</ul><p>{c13.collectionBasis.usedDefault ? 'Collection odds use a stated default because there is not enough payment history yet.' : 'Collection odds come from how your own customers have paid in the past.'}</p></How>
-      </> : <>
-        <Chart height={290} option={moChart} label="Twelve month sales and profit outlook" />
-        <p className="sub">Next 12 months: sales about <b>{inr(f.annualSales)}</b>, profit about <b>{inr(f.annualProfit)}</b>. {f.sales.method}.</p>
-        {f.runRate?.message && <p className="sub">{f.runRate.message}</p>}
-      </>}
-    </Panel>
+    </Strip>}
+    chart={line ? <><h3 className="chart-t">Cash at week end</h3><Chart height={280} option={line} label="Expected cash at the end of each of the next 13 weeks" /></> : undefined}>
+    {c13.topCollectionRisks.length > 0 && <Panel flush title="Money you expect but may not get on time">
+      <div className="scroll"><table className="dt"><thead><tr><th>Customer</th><th className="r">Amount</th><th>Expected</th></tr></thead><tbody>
+        {c13.topCollectionRisks.slice(0, 5).map((r: any) => <tr key={r.customer} onClick={() => trace.ledger(r.customer)}><td className="nm">{r.customer}</td><td className="r">{inr(r.amount)}</td><td>{dateLabel(r.expected)}</td></tr>)}
+      </tbody></table></div>
+    </Panel>}
     <OwnerInputs c={c} a={a} reload={reload} />
-    {o.stockEstimated && <p className="sub"><Est /> Monthly stock movement is estimated from stock vouchers; period totals use Tally's actual stock.</p>}
-  </Page>;
+    {o.stockEstimated && <p className="sub">Monthly stock movement is estimated from stock vouchers.</p>}
+  </QuestionPage>;
 }
 
 function OwnerInputs({ c, a, reload }: { c: any; a: any; reload: () => void }) {
@@ -76,7 +52,7 @@ function OwnerInputs({ c, a, reload }: { c: any; a: any; reload: () => void }) {
   };
   const f = (k: 'principalPerMonth' | 'committedPerMonth' | 'drawingsPerMonth', label: string, hint: string) => <label className="f">{label}<input inputMode="numeric" value={v[k]} onChange={(e) => setV({ ...v, [k]: typeInr(e.target.value) })} placeholder={hint} /></label>;
   const setRow = (i: number, k: 'week' | 'amount' | 'label', val: string) => setCapex(capex.map((x, j) => (j === i ? { ...x, [k]: k === 'amount' ? typeInr(val) : val } : x)));
-  return <Panel title="Numbers only you know" sub={`Tally cannot tell us these. ${a.loan.principalSource === 'inferred' ? 'Until you add them, BizLens infers loan repayments from the balance movement.' : 'Your figures are being used.'}`}>
+  return <Panel title="Things only you know" sub={`Tally cannot tell us these. ${a.loan.principalSource === 'inferred' ? 'Until you add them, BizLens infers loan repayments from the balance movement.' : 'Your figures are being used.'}`}>
     <div className="grid g3">{f('principalPerMonth', 'Loan principal repaid a month (₹)', `inferred: ${inr(a.loan.principalPerMonth)}`)}{f('committedPerMonth', 'Other fixed payments a month (₹)', 'e.g. rent paid in advance')}{f('drawingsPerMonth', 'Money you take out a month (₹)', 'drawings, dividends')}
       <label className="f">What borrowing costs you (% a year)<input inputMode="decimal" value={v.financingRate} onChange={(e) => setV({ ...v, financingRate: e.target.value })} placeholder="used for the cost of waiting on customers" /></label></div>
     <h4 style={{ marginBottom: 6 }}>Planned purchases</h4>

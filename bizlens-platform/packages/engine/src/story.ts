@@ -115,7 +115,7 @@ function costs(ix: BooksIndex, b: Bundle): PageStory {
   const actions: StoryAction[] = [];
   for (const f of b.leakage) if (f.severity !== 'positive' && f.area !== 'data') actions.push(action(f.action ? `${f.title}. ${f.action}` : f.title, f.impact, f.detail, 'costs'));
   const cuttable = [...o.lines].filter((l) => l.fixed > 0 && !l.tags.some((t) => t === 'interest' || t === 'noncash' || t === 'oneoff' || t === 'tax')).sort((x, y) => y.fixed - x.fixed).slice(0, 3);
-  for (const l of cuttable) actions.push(action(`Review ${l.ledger}, now ${fmtInr(l.fixed / o.months)} a month.`, (l.fixed / o.months) * 12 * 0.1, 'Saving if this cost is cut by a tenth', 'costs'));
+  for (const l of cuttable) actions.push(action(`Review ${l.ledger}, now ${fmtInr(l.fixed / o.months)} a month.`, (l.fixed / o.months) * 12 * 0.1, 'Yearly saving if this cost is cut by a tenth', 'costs'));
   return { ...base, answer, meaning, actions: byImpact(actions).slice(0, 6), pie };
 }
 
@@ -146,7 +146,7 @@ function customers(b: Bundle): PageStory {
     const tail = r.risk === 'high' ? `Hold further credit until it is cleared. An indicative limit is ${fmtInr(r.suggestedCreditLimit)}.` : 'Consider tighter payment terms.';
     actions.push({ text: tidy(`${r.name} is ${fmtInr(r.overdue)} past due. ${tail}`), impactPerYear: r.creditCost > 0 ? r.creditCost : null, basis: 'Yearly cost of the money tied up waiting for payment', page: 'customers' });
   }
-  for (const f of c.findings) if ((f.id === 'cust-conc' || f.id === 'cust-overdue') && f.severity !== 'positive') actions.push(action(f.action ? `${f.title}. ${f.action}` : f.title, f.impact, f.detail, 'customers'));
+  for (const f of c.findings) if ((f.id === 'cust-conc' || f.id === 'cust-overdue') && f.severity !== 'positive') actions.push(action(f.action ? `${f.title}. ${f.action}` : f.title, f.id === 'cust-conc' ? null : f.impact, f.detail, 'customers'));
   return { ...base, answer, meaning, actions: byImpact(actions), pie: { title: 'Share of sales', slices } };
 }
 
@@ -171,7 +171,7 @@ function products(b: Bundle): PageStory {
     meaning.push(line(`${fmtInr(st.deadValue)} of stock (${fmtPct(st.deadShare, 0)}) has not sold in 180 days.`, [fig('deadValue', b), fig('deadShare', b)], st.deadShare > 0.2 ? 'warn' : undefined));
     if (st.excessValue > 0) meaning.push(line(`${fmtInr(st.excessValue)} of stock is more than 90 days of cover on items that still sell.`, [fig('excessValue', b)]));
     pie = { title: 'Stock by days since last sale', slices: (Object.entries(st.buckets) as [string, number][]).filter(([, v]) => v > 0).map(([k, v]) => ({ label: AGE_LABEL[k] ?? k, value: v, kind: 'other' as const })) };
-    if (st.notMovingValue > 0) actions.push(action(`Sell down or return stock that has not moved, worth ${fmtInr(st.notMovingValue)}.`, null, 'Cash released, not a yearly saving', 'products'));
+    if (st.notMovingValue > 0 && !st.findings.some((f) => f.severity !== 'positive')) actions.push(action(`Sell down or return stock that has not moved, worth ${fmtInr(st.notMovingValue)}.`, null, 'Cash released, not a yearly saving', 'products'));
   }
   for (const f of [...pr.findings, ...st.findings]) if (f.severity !== 'positive' && f.area !== 'data') actions.push(action(f.action ? `${f.title}. ${f.action}` : f.title, f.impact, f.detail, 'products'));
   return { ...base, answer, meaning, actions: byImpact(actions).slice(0, 6), ...(pie ? { pie } : {}) };
