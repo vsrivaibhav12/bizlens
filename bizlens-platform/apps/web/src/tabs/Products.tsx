@@ -17,6 +17,6 @@ export function Products({ a, c, staff, reload }: TabProps) {
     <Card title="Item margins"><div className="scroll"><table><thead><tr><th>Item</th><th className="r">Qty sold</th><th className="r">Revenue</th><th className="r">Avg price</th><th className="r">Avg cost</th><th className="r">Gross profit</th><th className="r">Margin</th><th className="r">Price trend</th></tr></thead><tbody>
       {p.rows.map((r: any) => <tr key={r.item}><td>{r.item}</td><td className="r">{r.qtySold.toLocaleString('en-IN')} {r.unit ?? ''}</td><td className="r"><Money v={r.revenue} /></td><td className="r">{inrFull(r.avgPrice)}</td><td className="r">{inrFull(r.avgCost)}</td><td className="r"><Money v={r.grossProfit} /></td><td className={`r ${r.marginPct < 0.1 ? 'neg' : ''}`}>{pct(r.marginPct, 0)}</td><td className={`r ${r.priceTrend < -0.03 ? 'neg' : r.priceTrend > 0.03 ? 'pos' : ''}`}>{pct(r.priceTrend, 1)}</td></tr>)}
     </tbody></table></div>
-      <Chart height={220} option={{ xAxis: { type: 'category', data: p.rows.map((r: any) => r.item), axisLabel: { color: '#667082' } }, series: [{ name: 'Gross profit', type: 'bar', data: p.rows.map((r: any) => r.grossProfit), itemStyle: { color: COLORS.teal } }] }} /></Card>
+      <Chart height={220} option={{ xAxis: { type: 'category', data: p.rows.map((r: any) => r.item), axisLabel: { color: '#94a3b8' } }, series: [{ name: 'Gross profit', type: 'bar', data: p.rows.map((r: any) => r.grossProfit), itemStyle: { color: COLORS.teal } }] }} /></Card>
   </div>;
 }

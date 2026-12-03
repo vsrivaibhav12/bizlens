@@ -191,6 +191,13 @@ describe('advisory layer', () => {
     expect(t.total).toBe(600000);
     expect(t.months.reduce((s, m) => s + m.amount, 0)).toBe(600000);
   });
+  it('builds the five health sections with real ageing and supplier concentration', () => {
+    const hv = bundle.healthView;
+    expect(hv.sections.map((s) => s.n)).toEqual([1, 2, 3, 4, 5]);
+    expect(hv.sections[2].items[0].headline).toMatch(/×|0×/);
+    expect(bundle.suppliers == null || bundle.suppliers.top3 <= 1).toBe(true);
+    expect(bundle.ageing.ar.length).toBe(4);
+  });
   it('ranks findings with a verified-data indicator and no crash', () => {
     expect(bundle.findings.length).toBeGreaterThan(3);
     expect(bundle.reconcile.status).toBe('verified');

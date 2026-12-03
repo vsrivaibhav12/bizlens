@@ -36,7 +36,7 @@ export function Alerts({ c, staff }: TabProps) {
     </Card>
     <Card title="History" right={<select value={metric} onChange={(e) => setMetric(e.target.value)}>{METRICS.map((m) => <option key={m[0]} value={m[0]}>{m[1]}</option>)}</select>}>
       {hist.loading ? <Spinner /> : (hist.data?.length ?? 0) < 2 ? <Notice>History builds up month by month as data arrives.</Notice> :
-        <Chart height={260} option={{ xAxis: { type: 'category', data: hist.data!.map((h) => h.period) }, tooltip: { trigger: 'axis', valueFormatter: (v: number) => fmtM(metric, v) }, yAxis: { type: 'value', axisLabel: { color: '#667082', formatter: (v: number) => fmtM(metric, v) }, scale: true }, series: [{ type: 'line', data: hist.data!.map((h) => h[metric] ?? null), itemStyle: { color: COLORS.teal }, areaStyle: { color: 'rgba(14,107,99,.10)' } }] }} />}
+        <Chart height={260} option={{ xAxis: { type: 'category', data: hist.data!.map((h) => h.period) }, tooltip: { trigger: 'axis', valueFormatter: (v: number) => fmtM(metric, v) }, yAxis: { type: 'value', axisLabel: { color: '#94a3b8', formatter: (v: number) => fmtM(metric, v) }, scale: true }, series: [{ type: 'line', data: hist.data!.map((h) => h[metric] ?? null), itemStyle: { color: COLORS.teal }, areaStyle: { color: 'rgba(14,107,99,.10)' } }] }} />}
       <p className="sub">Last updated {ago(c.last_sync_at)}.</p>
     </Card>
   </div>;

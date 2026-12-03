@@ -6,6 +6,7 @@ import { breakEvenDays, computeReport, computeScore, DEFAULT_THRESHOLDS, rate, w
 import { analyseCustomers, type CustomerAnalysis } from './customers.ts';
 import { bankReadiness, type BankParams, type BankReadiness } from './bank.ts';
 import { cashForecast13, forecast12, type Cash13, type Forecast12 } from './forecast.ts';
+import { healthSections, type HealthView } from './health.ts';
 import { classicFindings, rank } from './insights.ts';
 import { findLeakage } from './leakage.ts';
 import { computePL, monthlyPL, type MonthlyPL, type PL } from './pl.ts';
@@ -13,7 +14,7 @@ import { analyseProducts, priceVolumeMix, type ProductAnalysis, type PVM } from 
 import { analyseStock, type StockAnalysis } from './stock.ts';
 import type { Metrics } from './alerts.ts';
 import type { Books, ClassOverride, Finding } from './types.ts';
-import { addDays, addMonths, monthOf, monthsInPeriod, round, sum } from './util.ts';
+import { addDays, addMonths, daysBetween, monthOf, monthsInPeriod, round, sum } from './util.ts';
 
 export interface AnalyseOptions {
   from?: string; to?: string;
@@ -36,6 +37,9 @@ export interface Bundle {
   leakage: Finding[];
   findings: Finding[];
   metrics: Metrics;
+  ageing: { ar: number[]; ap: number[] };
+  healthView: HealthView;
+  suppliers: { top1: number; top3: number; rows: { name: string; amount: number }[] } | null;
 }
 
 export function analyseTally(books: Books, opts: AnalyseOptions = {}): { ix: BooksIndex; bundle: Bundle } {
@@ -50,7 +54,6 @@ export function analyseTally(books: Books, opts: AnalyseOptions = {}): { ix: Boo
   const report = computeReport(inputs);
   // cash runway for Tally companies uses cash fixed costs (excludes depreciation)
   if (extra.fixedCashPerMonth > 0) report.health.cashRunway = report.bs.cash / extra.fixedCashPerMonth;
-  const score = computeScore(report);
   const wc = wcCycle(report, pl.purchases + pl.directExpenses);
   const breakEven = breakEvenDays(report);
   const vcRatio = pl.revenue > 0 ? report.monthly.VCm / report.monthly.Rm : 0.7;
@@ -58,6 +61,13 @@ export function analyseTally(books: Books, opts: AnalyseOptions = {}): { ix: Boo
   if (customers.rows.length) {
     report.health.topCust = Math.round(customers.concentration.top3 * 100) || null;
   }
+  const bills = billAgeing(books, ix, to);
+  const ageingOf = (b: number[]) => ({ d0_30: b[0], d31_60: b[1], d61_90: b[2], d90p: b[3] });
+  if (bills.ar.some((x) => x > 0)) report.health.arAgeing = ageingOf(bills.ar);
+  if (bills.ap.some((x) => x > 0)) report.health.apAgeing = ageingOf(bills.ap);
+  const supp = supplierConcentration(books, from, to);
+  if (supp) report.health.topSupp = Math.round(supp.top3 * 100);
+  const score = computeScore(report);
   const products = analyseProducts(ix, from, to);
   // previous comparable period for price-volume-mix: same length, immediately before
   const nM = monthsInPeriod(from, to);
@@ -93,7 +103,33 @@ export function analyseTally(books: Books, opts: AnalyseOptions = {}): { ix: Boo
     cashRunway: rate('cashRunway', report.health.cashRunway, thr), deRatio: rate('deRatio', report.health.deRatio, thr, { isDebtFree: report.health.isDebtFree }),
     icr: rate('icr', report.health.icr, thr, { isInterestFree: report.health.isInterestFree }), profit: rate('profit', report.monthly.opPct), mos: rate('mos', report.monthly.mosPct)
   };
-  return { ix, bundle: { company: books.company, from, to, months: nM, reconcile: rec, pl, monthly, classification, report, score, wc, breakEven, ratings, bs, bridge, customers, products, pvm, stock, bank, cash13, forecast: fc, leakage, findings, metrics } };
+  return { ix, bundle: { company: books.company, from, to, months: nM, reconcile: rec, pl, monthly, classification, report, score, wc, breakEven, ratings, bs, bridge, customers, products, pvm, stock, bank, cash13, forecast: fc, leakage, findings, metrics, ageing: bills, suppliers: supp, healthView: healthSections(report, thr) } };
 }
 
 export { round };
+
+/** Open bills bucketed by age (days since bill date): receivables vs payables, taken from Tally's pending-bills report. */
+export function billAgeing(books: Books, _ix: BooksIndex, asOf: string): { ar: number[]; ap: number[] } {
+  const ar = [0, 0, 0, 0], ap = [0, 0, 0, 0];
+  for (const b of books.pendingBills) {
+    if (b.isAdvance || !b.billDate) continue;
+    const age = daysBetween(b.billDate, asOf);
+    const i = age <= 30 ? 0 : age <= 60 ? 1 : age <= 90 ? 2 : 3;
+    (b.amount >= 0 ? ar : ap)[i] += Math.abs(b.amount);
+  }
+  return { ar, ap };
+}
+
+/** Share of purchases going to the largest suppliers (by party on Purchase vouchers). */
+export function supplierConcentration(books: Books, from: string, to: string): { top1: number; top3: number; rows: { name: string; amount: number }[] } | null {
+  const per = new Map<string, number>();
+  for (const v of books.vouchers) {
+    if (v.cancelled || v.optional || v.baseType !== 'purchase' || !v.party || v.date < from || v.date > to) continue;
+    const amt = Math.abs(v.entries.filter((e) => e.ledger === v.party).reduce((t, e) => t + e.amount, 0));
+    per.set(v.party, (per.get(v.party) ?? 0) + amt);
+  }
+  const rows = [...per.entries()].map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount);
+  const tot = rows.reduce((t, r) => t + r.amount, 0);
+  if (!rows.length || tot <= 0) return null;
+  return { top1: rows[0].amount / tot, top3: rows.slice(0, 3).reduce((t, r) => t + r.amount, 0) / tot, rows: rows.slice(0, 10) };
+}

@@ -33,5 +33,5 @@ export function App() {
   if (rp) return <Report key={hash} id={Number(rp[1])} query={new URLSearchParams(rp[2] ?? '')} me={me} />;
   const m = /^#\/c\/(\d+)(?:\/([\w-]+))?/.exec(hash);
   if (m) return <Workspace key={m[1]} id={Number(m[1])} tab={m[2] || 'overview'} me={me} />;
-  return <Shell nav={null} me={me}>{hash === '#/team' && me.role === 'admin' ? <Team /> : <Companies me={me} />}</Shell>;
+  return <Shell crumb={<b>{hash === "#/team" ? "Team & access" : "Companies"}</b>} me={me}>{hash === '#/team' && me.role === 'admin' ? <Team /> : <Companies me={me} />}</Shell>;
 }

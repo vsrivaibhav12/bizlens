@@ -6,7 +6,9 @@ import type { Finding } from './types.ts';
 
 export interface ManualPeriod { id?: number; periodEnd: string; label: string; months: number; inputs: ClassicInputs }
 
+import { healthSections, type HealthView } from './health.ts';
 export interface ManualBundle {
+  healthView: HealthView | null;
   mode: 'manual';
   company: string; periodLabel: string;
   errors: string[];
@@ -24,7 +26,7 @@ export interface ManualBundle {
 export function analyseManual(company: string, periods: ManualPeriod[], thr: Thresholds = DEFAULT_THRESHOLDS): ManualBundle {
   const sorted = [...periods].sort((a, b) => (a.periodEnd < b.periodEnd ? -1 : 1));
   const latest = sorted[sorted.length - 1];
-  const empty: ManualBundle = { mode: 'manual', company, periodLabel: '', errors: [], report: null, score: null, wc: null, breakEven: null, ratings: null, findings: [], history: [], forecast: null, metrics: null, metricsHistory: [], note: 'Enter a period to begin.' };
+  const empty: ManualBundle = { healthView: null, mode: 'manual', company, periodLabel: '', errors: [], report: null, score: null, wc: null, breakEven: null, ratings: null, findings: [], history: [], forecast: null, metrics: null, metricsHistory: [], note: 'Enter a period to begin.' };
   if (!latest) return empty;
   const errors = validateInputs({ ...latest.inputs, M: latest.months });
   const metricsHistory: Metrics[] = [];
@@ -50,7 +52,7 @@ export function analyseManual(company: string, periods: ManualPeriod[], thr: Thr
   const findings = rank(classicFindings(report, thr));
   const forecast = history.length >= 3 ? { sales: forecastSeries(history.map((h) => h.salesMonthly), 6), profit: forecastSeries(history.map((h) => h.profitMonthly), 6) } : null;
   return {
-    mode: 'manual', company, periodLabel: latest.label, errors: [], report, score: computeScore(report), wc, breakEven: breakEvenDays(report),
+    mode: 'manual', healthView: healthSections(report, thr), company, periodLabel: latest.label, errors: [], report, score: computeScore(report), wc, breakEven: breakEvenDays(report),
     ratings: { cashRunway: rate('cashRunway', report.health.cashRunway, thr), deRatio: rate('deRatio', report.health.deRatio, thr, { isDebtFree: report.health.isDebtFree }), icr: rate('icr', report.health.icr, thr, { isInterestFree: report.health.isInterestFree }), profit: rate('profit', report.monthly.opPct), mos: rate('mos', report.monthly.mosPct) },
     findings, history, forecast, metrics: metricsHistory[metricsHistory.length - 1] ?? null, metricsHistory,
     note: history.length < 3 ? 'Add at least 3 periods to unlock history-based forecasts. Customer, product, leakage and cash-forecast analyses need Tally data.' : 'Customer, product, leakage and cash-forecast analyses need Tally data.'

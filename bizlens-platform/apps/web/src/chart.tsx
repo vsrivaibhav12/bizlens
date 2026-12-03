@@ -5,8 +5,8 @@ import { GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, Ma
 import { CanvasRenderer, SVGRenderer } from 'echarts/renderers';
 echarts.use([BarChart, LineChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, MarkAreaComponent, CanvasRenderer, SVGRenderer]);
 
-export const COLORS = { teal: '#0e6b63', teal2: '#5fb3aa', navy: '#25405f', amber: '#c98a1b', red: '#b3261e', green: '#1b7f4b', grey: '#98a1b0', blue: '#2d5fa8' };
-const axisText = { color: '#667082', fontSize: 12 };
+export const COLORS = { teal: '#4f46e5', teal2: '#a5b4fc', navy: '#0f172a', amber: '#f59e0b', red: '#ef4444', green: '#10b981', grey: '#cbd5e1', blue: '#3b82f6', ink: '#0f172a' };
+const axisText = { color: '#94a3b8', fontSize: 11.5 };
 
 export function Chart({ option, height = 280, svg = false, width }: { option: any; height?: number; svg?: boolean; width?: number }) {
   const el = useRef<HTMLDivElement>(null);
@@ -21,10 +21,10 @@ export function Chart({ option, height = 280, svg = false, width }: { option: an
   }, []);
   useEffect(() => {
     inst.current?.setOption({
-      animation: false, textStyle: { fontFamily: 'inherit' }, grid: { left: 8, right: 14, top: 28, bottom: 6, containLabel: true },
-      tooltip: { trigger: 'axis', confine: true, valueFormatter: (v: any) => (typeof v === 'number' ? short(v) : v) },
-      xAxis: { axisLabel: axisText, axisLine: { lineStyle: { color: '#d3d0c5' } } },
-      yAxis: { type: 'value', axisLabel: { ...axisText, formatter: (v: number) => short(v) }, splitLine: { lineStyle: { color: '#eeece4' } } },
+      animation: false, textStyle: { fontFamily: 'inherit' }, grid: { left: 4, right: 10, top: 28, bottom: 4, containLabel: true },
+      tooltip: { trigger: 'axis', confine: true, backgroundColor: '#fff', borderColor: '#e5e7eb', textStyle: { color: '#0f172a', fontSize: 12.5 }, extraCssText: 'box-shadow:0 8px 24px rgba(15,23,42,.12);border-radius:8px;', valueFormatter: (v: any) => (typeof v === 'number' ? short(v) : v) },
+      xAxis: { axisLabel: axisText, axisLine: { lineStyle: { color: '#e5e7eb' } }, axisTick: { show: false } },
+      yAxis: { type: 'value', axisLabel: { ...axisText, formatter: (v: number) => short(v) }, splitLine: { lineStyle: { color: '#f1f5f9' } } },
       ...option
     }, true);
   }, [option]);

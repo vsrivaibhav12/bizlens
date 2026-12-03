@@ -17,10 +17,10 @@ export function Bridge({ a }: TabProps) {
   }
   return <div className="stack">
     <Notice tone={b.profit > 0 && b.cashChange < 0 ? 'warn' : ''}>{b.headline}</Notice>
-    <Card title="From opening cash to closing cash"><Chart height={360} option={{
+    <Card title="From opening cash to closing cash"><Chart height={300} option={{
       tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: (v: number) => inr(v) },
       grid: { left: 8, right: 14, top: 20, bottom: 70, containLabel: true },
-      xAxis: { type: 'category', data: cats, axisLabel: { interval: 0, rotate: 28, fontSize: 11, color: '#667082' } },
+      xAxis: { type: 'category', data: cats, axisLabel: { interval: 0, rotate: 28, fontSize: 11, color: '#94a3b8' } },
       series: [{ type: 'bar', stack: 's', data: base, itemStyle: { color: 'transparent' }, tooltip: { show: false } }, { name: 'Increase', type: 'bar', stack: 's', data: up, itemStyle: { color: COLORS.green } }, { name: 'Decrease', type: 'bar', stack: 's', data: down, itemStyle: { color: COLORS.red } }, { name: 'Balance', type: 'bar', stack: 's', data: total, itemStyle: { color: COLORS.navy } }]
     }} /></Card>
     <Card title="Step by step"><table><thead><tr><th>Step</th><th>What it means</th><th className="r">Amount</th></tr></thead><tbody>

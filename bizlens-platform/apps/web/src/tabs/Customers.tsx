@@ -16,7 +16,7 @@ export function Customers({ a, c, staff, reload }: TabProps) {
     <Findings items={cu.findings} companyId={c.id} staff={staff} onTracked={reload} />
     <Card title="Who really makes you money" right={<span className="sub">Profit after the cost of waiting for their money</span>}><Chart height={Math.max(200, top.length * 30 + 40)} option={{
       grid: { left: 8, right: 20, top: 8, bottom: 8, containLabel: true }, tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: (v: number) => inr(v) },
-      yAxis: { type: 'category', inverse: true, data: top.map((r: any) => r.name), axisLabel: { color: '#667082' } }, xAxis: { type: 'value', axisLabel: { color: '#667082', formatter: (v: number) => inr(v) } },
+      yAxis: { type: 'category', inverse: true, data: top.map((r: any) => r.name), axisLabel: { color: '#94a3b8' } }, xAxis: { type: 'value', axisLabel: { color: '#94a3b8', formatter: (v: number) => inr(v) } },
       series: [{ type: 'bar', data: top.map((r: any) => ({ value: r.netContribution, itemStyle: { color: r.netContribution < 0 ? COLORS.red : COLORS.teal } })) }]
     }} /></Card>
     <Card title="Customer by customer"><div className="scroll"><table><thead><tr><th>Customer</th><th className="r">Sales</th><th className="r">Share</th><th className="r">Pays in</th><th className="r">Trend</th><th className="r">Owes</th><th className="r">Overdue</th><th className="r">Margin</th><th className="r">Credit limit</th><th>Risk</th></tr></thead><tbody>

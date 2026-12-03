@@ -17,7 +17,7 @@ export function Companies({ me }: { me: any }) {
     catch (x: any) { setErr(x.message); }
   };
   return <div className="stack">
-    <div className="top"><div className="grow"><h1>Companies</h1><div className="sub">Pick a company to see its analytics.</div></div>{staff && <button className="btn primary" onClick={() => setAdding(!adding)}>+ Add company</button>}</div>
+    <div className="page-h"><div className="grow"><h1>Companies</h1><div className="sub">Pick a company to see its analytics.</div></div>{staff && <button className="btn primary" onClick={() => setAdding(!adding)}>+ Add company</button>}</div>
     {adding && <Card title="New company"><form className="stack" onSubmit={create}>
       <div className="grid g3">
         <label className="f">Display name<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required /></label>
@@ -30,7 +30,7 @@ export function Companies({ me }: { me: any }) {
     </form></Card>}
     {loading ? <Spinner /> : error ? <Notice tone="bad">{error}</Notice> : !data?.length ? <Card><Empty>{staff ? 'No companies yet. Add the first one.' : 'No company has been shared with you yet. Ask your advisor.'}</Empty></Card> :
       <div className="grid g3">{data.map((c) => <a key={c.id} href={`#/c/${c.id}/overview`} style={{ textDecoration: 'none', color: 'inherit' }}>
-        <Card className="click"><div className="row"><h3 className="grow">{c.name}</h3><Badge tone={c.source === 'tally' ? 'info' : ''}>{c.source === 'tally' ? 'Tally' : 'Manual'}</Badge></div>
+        <Card className="click co"><div className="row"><h3 className="grow">{c.name}</h3><Badge tone={c.source === 'tally' ? 'info' : ''}>{c.source === 'tally' ? 'Tally' : 'Manual'}</Badge></div>
           <div className="sub" style={{ marginTop: 6 }}>{c.industry} · {c.last_sync_at ? `updated ${ago(c.last_sync_at)}` : 'no data yet'}</div></Card></a>)}</div>}
     {staff && data && <button className="link no-print" onClick={reload}>Refresh</button>}
   </div>;
