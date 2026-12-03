@@ -1,35 +1,14 @@
 import { useEffect, useRef } from 'react';
 import * as echarts from 'echarts/core';
-import { BarChart, LineChart } from 'echarts/charts';
+import { BarChart, LineChart, ScatterChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, MarkAreaComponent } from 'echarts/components';
 import { CanvasRenderer, SVGRenderer } from 'echarts/renderers';
-echarts.use([BarChart, LineChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, MarkAreaComponent, CanvasRenderer, SVGRenderer]);
+echarts.use([BarChart, LineChart, ScatterChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, MarkAreaComponent, CanvasRenderer, SVGRenderer]);
 
-export const COLORS = { teal: '#4f46e5', teal2: '#a5b4fc', navy: '#0f172a', amber: '#f59e0b', red: '#ef4444', green: '#10b981', grey: '#cbd5e1', blue: '#3b82f6', ink: '#0f172a' };
-const axisText = { color: '#94a3b8', fontSize: 11.5 };
-
-export function Chart({ option, height = 280, svg = false, width }: { option: any; height?: number; svg?: boolean; width?: number }) {
-  const el = useRef<HTMLDivElement>(null);
-  const inst = useRef<echarts.ECharts | null>(null);
-  useEffect(() => {
-    if (!el.current) return;
-    inst.current = echarts.init(el.current, undefined, { renderer: svg ? 'svg' : 'canvas' });
-    const onResize = () => inst.current?.resize();
-    window.addEventListener('resize', onResize);
-    const ro = new ResizeObserver(onResize); ro.observe(el.current);
-    return () => { window.removeEventListener('resize', onResize); ro.disconnect(); inst.current?.dispose(); inst.current = null; };
-  }, []);
-  useEffect(() => {
-    inst.current?.setOption({
-      animation: false, textStyle: { fontFamily: 'inherit' }, grid: { left: 4, right: 10, top: 28, bottom: 4, containLabel: true },
-      tooltip: { trigger: 'axis', confine: true, backgroundColor: '#fff', borderColor: '#e5e7eb', textStyle: { color: '#0f172a', fontSize: 12.5 }, extraCssText: 'box-shadow:0 8px 24px rgba(15,23,42,.12);border-radius:8px;', valueFormatter: (v: any) => (typeof v === 'number' ? short(v) : v) },
-      xAxis: { axisLabel: axisText, axisLine: { lineStyle: { color: '#e5e7eb' } }, axisTick: { show: false } },
-      yAxis: { type: 'value', axisLabel: { ...axisText, formatter: (v: number) => short(v) }, splitLine: { lineStyle: { color: '#f1f5f9' } } },
-      ...option
-    }, true);
-  }, [option]);
-  return <div ref={el} style={{ height, width: width ?? '100%' }} role="img" />;
-}
+/** One colour per job, in a fixed order. Never recoloured by rank. */
+export const COLORS = { var: '#257de0', fix: '#f47230', profit: '#00b894', tax: '#6a4ce2', other: '#f2a600', grey: '#b9c2cf', ink: '#121a2a', brand: '#0b6e63', red: '#c4351f', line: '#dfe5ec', soft: '#edf1f5', text: '#5d6b82',
+  teal: '#0b6e63', teal2: '#9fd3cb', amber: '#f2a600', green: '#0b7a4b', blue: '#257de0' };
+const axisText = { color: '#5d6b82', fontSize: 11.5 };
 
 export function short(v: number) {
   const a = Math.abs(v), s = v < 0 ? '−' : '';
@@ -37,4 +16,53 @@ export function short(v: number) {
   if (a >= 1e5) return `${s}${(a / 1e5).toFixed(1)}L`;
   if (a >= 1e3) return `${s}${(a / 1e3).toFixed(0)}k`;
   return `${s}${Math.round(a)}`;
+}
+
+export function Chart({ option, height = 280, svg = false, width, onClick, label }: { option: any; height?: number; svg?: boolean; width?: number; onClick?: (p: any) => void; label?: string }) {
+  const el = useRef<HTMLDivElement>(null);
+  const inst = useRef<echarts.ECharts | null>(null);
+  const click = useRef(onClick); click.current = onClick;
+  useEffect(() => {
+    if (!el.current) return;
+    inst.current = echarts.init(el.current, undefined, { renderer: svg ? 'svg' : 'canvas' });
+    inst.current.on('click', (p) => click.current?.(p));
+    const onResize = () => inst.current?.resize();
+    window.addEventListener('resize', onResize);
+    const ro = new ResizeObserver(onResize); ro.observe(el.current);
+    return () => { window.removeEventListener('resize', onResize); ro.disconnect(); inst.current?.dispose(); inst.current = null; };
+  }, []);
+  useEffect(() => {
+    inst.current?.setOption({
+      animation: false, textStyle: { fontFamily: 'inherit' }, grid: { left: 4, right: 12, top: 30, bottom: 4, containLabel: true },
+      tooltip: { trigger: 'axis', confine: true, backgroundColor: '#fff', borderColor: '#dfe5ec', textStyle: { color: '#121a2a', fontSize: 12.5 }, extraCssText: 'box-shadow:0 8px 24px rgba(18,26,42,.14);border-radius:10px;', valueFormatter: (v: any) => (typeof v === 'number' ? short(v) : v) },
+      xAxis: { axisLabel: axisText, axisLine: { lineStyle: { color: '#dfe5ec' } }, axisTick: { show: false } },
+      yAxis: { type: 'value', axisLabel: { ...axisText, formatter: (v: number) => short(v) }, splitLine: { lineStyle: { color: '#edf1f5' } } },
+      ...option
+    }, true);
+  }, [option]);
+  return <div ref={el} style={{ height, width: width ?? '100%' }} role="img" aria-label={label} />;
+}
+
+/** Step chart ("bridge"): each step floats from the running total; totals sit on the baseline. Handles crossing zero. */
+export function waterfall(steps: { name: string; value: number; color: string; total?: boolean }[]) {
+  let run = 0;
+  const base: number[] = [], up: any[] = [], down: any[] = [];
+  const cell = (v: number, color: string) => ({ value: v, itemStyle: { color } });
+  steps.forEach((s) => {
+    if (s.total) { base.push(0); up.push(cell(s.value >= 0 ? s.value : 0, s.color)); down.push(cell(s.value < 0 ? s.value : 0, s.color)); run = s.value; return; }
+    const next = run + s.value, lo = Math.min(run, next), hi = Math.max(run, next);
+    if (lo >= 0) { base.push(lo); up.push(cell(hi - lo, s.color)); down.push(cell(0, s.color)); }
+    else if (hi <= 0) { base.push(hi); up.push(cell(0, s.color)); down.push(cell(lo - hi, s.color)); }
+    else { base.push(0); up.push(cell(hi, s.color)); down.push(cell(lo, s.color)); }
+    run = next;
+  });
+  return {
+    tooltip: { trigger: 'axis', axisPointer: { type: 'none' }, formatter: (p: any) => { const i = p[0].dataIndex; return `<b>${steps[i].name}</b><br/>${steps[i].value < 0 && !steps[i].total ? '−' : ''}${short(Math.abs(steps[i].value))}`; } },
+    xAxis: { type: 'category', data: steps.map((s) => s.name), axisLabel: { ...axisText, interval: 0, fontSize: 11 }, axisLine: { onZero: true, lineStyle: { color: '#8794a8' } } },
+    series: [
+      { type: 'bar', stack: 'w', data: base, itemStyle: { color: 'transparent' }, silent: true },
+      { type: 'bar', stack: 'w', data: up, barMaxWidth: 46, itemStyle: { borderRadius: [4, 4, 0, 0] } },
+      { type: 'bar', stack: 'w', data: down, barMaxWidth: 46, itemStyle: { borderRadius: [0, 0, 4, 4] } }
+    ]
+  };
 }

@@ -17,7 +17,7 @@ npm run build:web
 npm run demo
 ```
 
-Open http://127.0.0.1:8080 and sign in as `demo@bizlens.test` / `demo-password-1` (client view: `client@bizlens.test`). The demo loads a sample trading company with planted problems (a slow-paying customer, supplier rate creep, a duplicate bill, dead stock), a manual-entry company and five sample peers.
+Open http://127.0.0.1:8080 and sign in as `demo@bizlens.test` / `demo-password-1` (team-member view: `client@bizlens.test`). The demo loads a sample trading company with planted problems (a slow-paying customer, supplier rate creep, a duplicate bill, dead stock) and a manual-entry company.
 
 ## Run for real
 
@@ -55,4 +55,4 @@ npm run typecheck
 
 - Not yet exercised against a live TallyPrime — only against the bundled mock Tally. Expect to tune field mappings on the first real company.
 - The production `pg` path is written but only the embedded PGlite path is tested.
-- Customer payment days use FIFO matching, not Tally bill references.
+- Customer payment days prefer Tally bill references and fall back to FIFO only for receipts without a reference.

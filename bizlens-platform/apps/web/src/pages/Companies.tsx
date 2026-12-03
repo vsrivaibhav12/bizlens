@@ -28,7 +28,7 @@ export function Companies({ me }: { me: any }) {
       {err && <Notice tone="bad">{err}</Notice>}
       <div className="row"><button className="btn primary">Create</button><button type="button" className="btn" onClick={() => setAdding(false)}>Cancel</button></div>
     </form></Card>}
-    {loading ? <Spinner /> : error ? <Notice tone="bad">{error}</Notice> : !data?.length ? <Card><Empty>{staff ? 'No companies yet. Add the first one.' : 'No company has been shared with you yet. Ask your advisor.'}</Empty></Card> :
+    {loading ? <Spinner /> : error ? <Notice tone="bad">{error}</Notice> : !data?.length ? <Card><Empty>{staff ? 'No companies yet. Add the first one.' : 'No company has been shared with you yet.'}</Empty></Card> :
       <div className="grid g3">{data.map((c) => <a key={c.id} href={`#/c/${c.id}/overview`} style={{ textDecoration: 'none', color: 'inherit' }}>
         <Card className="click co"><div className="row"><h3 className="grow">{c.name}</h3><Badge tone={c.source === 'tally' ? 'info' : ''}>{c.source === 'tally' ? 'Tally' : 'Manual'}</Badge></div>
           <div className="sub" style={{ marginTop: 6 }}>{c.industry} · {c.last_sync_at ? `updated ${ago(c.last_sync_at)}` : 'no data yet'}</div></Card></a>)}</div>}

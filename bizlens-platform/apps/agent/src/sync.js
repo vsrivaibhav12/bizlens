@@ -3,6 +3,7 @@ import { createFetchContext, fetchResource } from './fetcher.js';
 import { mapGroups, baseTypeResolver, mapLedgers, mapStock, mapPendingBills, mapVoucher } from './mapper.js';
 import { addDays } from './util.js';
 
+const uniqueByName = (rows) => [...new Map(rows.map((r) => [r.name, r])).values()];
 const iso = (d) => d.toISOString().slice(0, 10);
 export function fyStart(date) { const y = Number(date.slice(0, 4)); return date >= `${y}-04-01` ? `${y}-04-01` : `${y - 1}-04-01`; }
 
@@ -40,7 +41,22 @@ export async function api(path, body, { method = body ? 'POST' : 'GET' } = {}) {
  * One full sync: masters, balances, pending bills, then vouchers in chunks. Nothing is stored on this PC.
  * The server swaps the data in only when `end` arrives with ok:true, so a failure leaves the old books intact.
  */
-export async function runSync({ log = () => {}, today = iso(new Date()), mode = 'full' } = {}) {
+export async function runSync(opts = {}) {
+  const log = opts.log ?? (() => {});
+  let last;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    last = await runPass({ ...opts, log });
+    if (last.ok) return last;
+    const retryable = last.reasons?.some((r) => r.code === 'source-changed');
+    if (!retryable || attempt === 2) break;
+    log('Tally changed while reading — reading again.');
+  }
+  const err = new Error('Not published: ' + (last.reasons ?? []).map((r) => r.message).join(' '));
+  err.reasons = last.reasons;
+  throw err;
+}
+
+async function runPass({ log = () => {}, today = iso(new Date()), mode = 'full' } = {}) {
   const poll = await api('/api/agent/poll');
   const company = config.tallyCompany || poll.tallyCompany;
   if (!company) throw new Error('No Tally company is set. Add "tallyCompany" to settings.json (the exact name shown in TallyPrime).');
@@ -54,16 +70,17 @@ export async function runSync({ log = () => {}, today = iso(new Date()), mode = 
     log(`Reading ${company} from ${from} to ${to}`);
     const get = async (resource, extra = {}) => (await fetchResource(createFetchContext(), { resource, company, ...extra })).data;
 
-    const groups = mapGroups(await get('groups'));
+    const groups = uniqueByName(mapGroups(await get('groups')));
     await send('groups', groups);
     const baseOf = baseTypeResolver(await get('voucherTypes').catch(() => []));
     const masters = await get('ledgers');
     const balances = await get('ledgerBalances', { from, to });
     const fyFrom = fyStart(to) > from ? fyStart(to) : from;
     const closings = fyFrom === from ? balances : await get('ledgerBalances', { from: fyFrom, to });
-    const ledgers = mapLedgers(masters, balances, closings);
+    const ledgers = uniqueByName(mapLedgers(masters, balances, closings));
     await send('ledgers', ledgers);
-    const stock = mapStock(await get('stockItems', { from, to }));
+    const sentLedgers = ledgers.length;
+    const stock = uniqueByName(mapStock(await get('stockItems', { from, to })));
     if (stock.length) await send('stockItems', stock);
     const bills = mapPendingBills(await get('pendingBills', { asOf: to }));
     if (bills.length) await send('pendingBills', bills);
@@ -91,7 +108,12 @@ export async function runSync({ log = () => {}, today = iso(new Date()), mode = 
     if (r.sourceChangedDuringFetch) note.push('WARNING: Tally data changed while reading — re-sync recommended');
     if (r.periodCovered?.gaps?.length) note.push(`WARNING: ${r.periodCovered.gaps.length} date gap(s) not read`);
     if (unidentified) note.push(`${unidentified} voucher(s) skipped (no id/date)`);
-    await api('/api/agent/sync/end', { syncId, ok: true, asOf: to, note: note.join('; ') });
+    const verification = {
+      sentVouchers: sent, sentLedgers, tallyCount: r.tallyReportedCount, countMatch: r.countMatch,
+      sourceChanged: r.sourceChangedDuringFetch, gaps: r.periodCovered?.gaps ?? [], unidentified, stockItems: stock.length, openBills: bills.length
+    };
+    const end = await api('/api/agent/sync/end', { syncId, ok: true, asOf: to, note: note.join('; '), verification });
+    if (end.rejected) { log(`Not published: ${end.reasons.map((x) => x.message).join(' ')}`); return { ok: false, reasons: end.reasons }; }
     log(`Sync finished: ${note.join('; ')}`);
     return { ok: true, vouchers: sent, note: note.join('; ') };
   } catch (e) {

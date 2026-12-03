@@ -62,6 +62,22 @@ describe('mock Tally → agent → server', () => {
   });
 });
 
+describe('trust gate end to end', () => {
+  it('does not publish when Tally lists vouchers the detail read could not return, and keeps the live books', async () => {
+    const before = (await db.query<{ n: string }>('SELECT count(*)::text AS n FROM vouchers WHERE company_id=$1', [companyId]))[0].n;
+    const flaky = await startMock({ vouchers: 500, bloat: 3, seed: 11, dropFromDetail: [10, 11, 12] });
+    try {
+      configure({ serverUrl, agentToken: token, tallyUrl: flaky.url, tallyCompany: flaky.books.company, historyYears: 0, chunkVouchers: 120 });
+      const logs: string[] = [];
+      await expect(runSync({ today: flaky.books.to, log: (m: string) => logs.push(m) })).rejects.toThrow(/Not published|count|differ|gap|read/i);
+      const after = (await db.query<{ n: string }>('SELECT count(*)::text AS n FROM vouchers WHERE company_id=$1', [companyId]))[0].n;
+      expect(after).toBe(before);
+      const last = (await db.query<{ status: string }>('SELECT status FROM sync_runs WHERE company_id=$1 ORDER BY id DESC LIMIT 1', [companyId]))[0];
+      expect(['rejected', 'failed']).toContain(last.status);
+    } finally { await flaky.close(); }
+  });
+});
+
 describe('two financial years and large payloads', () => {
   let big: any, cid = 0, tok = '';
   beforeAll(async () => {

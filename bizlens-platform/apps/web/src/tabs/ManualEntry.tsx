@@ -15,7 +15,7 @@ const SECTIONS: { title: string; note?: string; fields: Field[] }[] = [
 const VC_PARTS = ['DM', 'DL', 'PKG', 'OVC'], FC_PARTS = ['RENT', 'SAL', 'UTIL', 'MKTG', 'ADMIN'];
 const today = new Date().toISOString().slice(0, 10);
 
-export function ManualEntry({ c, a, staff, reload }: TabProps) {
+export function ManualEntry({ c, a, reload }: TabProps) {
   const periods = useLoad<any[]>(() => api(`/api/companies/${c.id}/manual-periods`), [c.id]);
   const [v, setV] = useState<Record<string, string>>({ M: '12', label: '', periodEnd: today, FC_INCLUDES_INT: 'no' });
   const [msg, setMsg] = useState<{ tone: string; text: string } | null>(null), [busy, setBusy] = useState(false);
@@ -36,7 +36,7 @@ export function ManualEntry({ c, a, staff, reload }: TabProps) {
   const del = async (id: number) => { await api(`/api/companies/${c.id}/manual-periods/${id}`, { method: 'DELETE' }); periods.reload(); reload(); };
   return <div className="stack">
     {a?.errors?.length > 0 && <Notice tone="warn">{a.errors.join(' · ')}</Notice>}
-    {staff && <form className="stack" onSubmit={save}>
+    {<form className="stack" onSubmit={save}>
       <Card title="Which period are these figures for?"><div className="grid g3">
         <label className="f">Name (e.g. “FY 2025-26”)<input value={v.label} onChange={(e) => set('label', e.target.value)} /></label>
         <label className="f">Period ends on<input type="date" value={v.periodEnd} onChange={(e) => set('periodEnd', e.target.value)} required /></label>
@@ -51,6 +51,6 @@ export function ManualEntry({ c, a, staff, reload }: TabProps) {
       <div><button className="btn primary" disabled={busy}>{busy ? 'Saving…' : 'Save period'}</button></div>
     </form>}
     <Card title="Periods you have entered">{periods.loading ? <Spinner /> : !periods.data?.length ? <p className="sub">Nothing yet. Add your latest period above — add earlier periods too and BizLens will show your trend and a forecast.</p> :
-      <table><thead><tr><th>Period</th><th>Ends</th><th>Months</th><th /></tr></thead><tbody>{periods.data.map((p) => <tr key={p.id}><td>{p.label}</td><td>{dateLabel(p.periodEnd)}</td><td>{p.months}</td><td className="right">{staff && <><button className="btn small" onClick={() => load(p)}>Edit</button> <button className="btn small" onClick={() => del(p.id)}>Delete</button></>}</td></tr>)}</tbody></table>}</Card>
+      <table><thead><tr><th>Period</th><th>Ends</th><th>Months</th><th /></tr></thead><tbody>{periods.data.map((p) => <tr key={p.id}><td>{p.label}</td><td>{dateLabel(p.periodEnd)}</td><td>{p.months}</td><td className="right">{<><button className="btn small" onClick={() => load(p)}>Edit</button> <button className="btn small" onClick={() => del(p.id)}>Delete</button></>}</td></tr>)}</tbody></table>}</Card>
   </div>;
 }

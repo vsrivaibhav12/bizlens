@@ -8,6 +8,7 @@ let db: Db, app: FastifyInstance;
 let admin = '', otherOrg = '', clientTok = '';
 let tallyId = 0, manualId = 0, agentToken = '';
 const books = makeBooks();
+const ver = (v: number, l: number, extra: Record<string, unknown> = {}) => ({ sentVouchers: v, sentLedgers: l, tallyCount: v, countMatch: true, sourceChanged: false, gaps: [], ...extra });
 
 const call = async (method: string, url: string, token: string | null, body?: unknown) => {
   const res = await app.inject({ method: method as any, url, headers: token ? { authorization: `Bearer ${token}` } : {}, payload: body as any });
@@ -61,7 +62,7 @@ describe('agent sync → analysis', () => {
     expect((await send('pendingBills', books.pendingBills)).status).toBe(200);
     expect((await send('stockItems', books.stock)).status).toBe(200);
     expect((await send('bogus', [])).status).toBe(400);
-    expect((await call('POST', '/api/agent/sync/end', agentToken, { syncId, ok: true, asOf: books.to })).status).toBe(200);
+    expect((await call('POST', '/api/agent/sync/end', agentToken, { syncId, ok: true, asOf: books.to, verification: ver(books.vouchers.length, books.ledgers.length) })).status).toBe(200);
   });
   it('returns the same numbers the engine produces from the original books', async () => {
     const a = await call('GET', `/api/companies/${tallyId}/analysis`, admin);
@@ -79,14 +80,45 @@ describe('agent sync → analysis', () => {
     await call('POST', '/api/agent/sync/data', agentToken, { syncId: b.body.syncId, kind: 'groups', rows: books.groups });
     await call('POST', '/api/agent/sync/data', agentToken, { syncId: b.body.syncId, kind: 'ledgers', rows: books.ledgers });
     for (let i = 0; i < keep.length; i += 150) await call('POST', '/api/agent/sync/data', agentToken, { syncId: b.body.syncId, kind: 'vouchers', rows: keep.slice(i, i + 150) });
-    await call('POST', '/api/agent/sync/end', agentToken, { syncId: b.body.syncId, ok: true });
+    await call('POST', '/api/agent/sync/end', agentToken, { syncId: b.body.syncId, ok: true, verification: ver(keep.length, books.ledgers.length) });
     const after = (await db.query<{ n: string }>('SELECT count(*)::text n FROM vouchers WHERE company_id=$1', [tallyId]))[0].n;
     expect(Number(after)).toBe(Number(before) - 1);
     // restore for later tests
     const r = await call('POST', '/api/agent/sync/begin', agentToken, { from: books.from, to: books.to, mode: 'full' });
     for (const [kind, rows] of [['groups', books.groups], ['ledgers', books.ledgers], ['pendingBills', books.pendingBills], ['stockItems', books.stock]] as const) await call('POST', '/api/agent/sync/data', agentToken, { syncId: r.body.syncId, kind, rows });
     for (let i = 0; i < books.vouchers.length; i += 150) await call('POST', '/api/agent/sync/data', agentToken, { syncId: r.body.syncId, kind: 'vouchers', rows: books.vouchers.slice(i, i + 150) });
-    await call('POST', '/api/agent/sync/end', agentToken, { syncId: r.body.syncId, ok: true });
+    await call('POST', '/api/agent/sync/end', agentToken, { syncId: r.body.syncId, ok: true, verification: ver(books.vouchers.length, books.ledgers.length) });
+  });
+  it('refuses to publish a sync that fails verification and keeps the previous complete version', async () => {
+    const count = async () => Number((await db.query<{ n: string }>('SELECT count(*)::text n FROM vouchers WHERE company_id=$1', [tallyId]))[0].n);
+    const before = await count();
+    const attempt = async (verification: unknown, vouchers = books.vouchers.slice(2)) => {
+      const b = await call('POST', '/api/agent/sync/begin', agentToken, { from: books.from, to: books.to, mode: 'full' });
+      const id = b.body.syncId;
+      await call('POST', '/api/agent/sync/data', agentToken, { syncId: id, kind: 'groups', rows: books.groups });
+      await call('POST', '/api/agent/sync/data', agentToken, { syncId: id, kind: 'ledgers', rows: books.ledgers });
+      await call('POST', '/api/agent/sync/data', agentToken, { syncId: id, kind: 'vouchers', rows: vouchers });
+      return call('POST', '/api/agent/sync/end', agentToken, { syncId: id, ok: true, asOf: books.to, verification });
+    };
+    const codes = (r: any) => r.body.reasons.map((x: any) => x.code);
+    const n = books.vouchers.length - 2, L = books.ledgers.length;
+    expect(codes(await attempt(ver(n, L, { countMatch: false, tallyCount: n + 5 })))).toContain('count-mismatch');
+    expect(codes(await attempt(ver(n, L, { sourceChanged: true })))).toContain('source-changed');
+    expect(codes(await attempt(ver(n, L, { gaps: [{ from: '2025-01-01', to: '2025-01-31' }] })))).toContain('coverage-gap');
+    expect(codes(await attempt(ver(n + 10, L)))).toContain('upload-incomplete');
+    expect(codes(await attempt(undefined))).toContain('no-report');
+    expect(await count()).toBe(before);
+    expect((await db.query<{ n: string }>("SELECT count(*)::text n FROM stage_vouchers"))[0].n).toBe('0');
+    const runs = await call('GET', `/api/companies/${tallyId}`, admin);
+    expect(runs.body.syncs[0].status).toBe('rejected');
+    expect(runs.body.syncs[0].reasons.length).toBeGreaterThan(0);
+  });
+  it('does not change live data while a sync is still uploading', async () => {
+    const before = (await db.query<{ n: string }>('SELECT count(*)::text n FROM vouchers WHERE company_id=$1', [tallyId]))[0].n;
+    const b = await call('POST', '/api/agent/sync/begin', agentToken, { from: books.from, to: books.to, mode: 'full' });
+    await call('POST', '/api/agent/sync/data', agentToken, { syncId: b.body.syncId, kind: 'vouchers', rows: books.vouchers.slice(0, 5) });
+    expect((await db.query<{ n: string }>('SELECT count(*)::text n FROM vouchers WHERE company_id=$1', [tallyId]))[0].n).toBe(before);
+    await call('POST', '/api/agent/sync/end', agentToken, { syncId: b.body.syncId, ok: false });
   });
   it('a failed sync leaves existing data untouched', async () => {
     const b = await call('POST', '/api/agent/sync/begin', agentToken, { from: books.from, to: books.to, mode: 'full' });
@@ -112,6 +144,30 @@ describe('tally features over the API', () => {
     expect(after.body.report.monthly.cmPct).toBeLessThan(before);
     expect(after.body.classification.find((c: any) => c.ledger === 'Rent').source).toBe('manual');
     await call('PUT', `/api/companies/${tallyId}/classification`, admin, { ledger: 'Rent', cls: 'fixed', reset: true });
+  });
+  it('the owner-language cost review saves a bucket plus tags and keeps the bridge reconciled', async () => {
+    const put = await call('PUT', `/api/companies/${tallyId}/classification`, admin, { items: [{ ledger: 'Depreciation', bucket: 'fixed', tags: ['noncash'] }, { ledger: 'Rent', bucket: 'variable', varShare: 0.4, tags: [] }] });
+    expect(put.status).toBe(200);
+    const a = (await call('GET', `/api/companies/${tallyId}/analysis`, admin)).body;
+    expect(Math.abs(a.bridge.residual)).toBeLessThan(1);
+    const rent = a.owner.lines.find((l: any) => l.ledger === 'Rent');
+    expect(rent.variable).toBeCloseTo(rent.amount * 0.4, 0);
+    expect(a.owner.nonCash).toBeGreaterThan(0);
+    await call('PUT', `/api/companies/${tallyId}/classification`, admin, { items: [{ ledger: 'Rent', reset: true }, { ledger: 'Depreciation', reset: true }] });
+  });
+  it('home is built from the owner model and goals track progress with reasons', async () => {
+    const h = await call('GET', `/api/companies/${tallyId}/home`, admin);
+    expect(h.status).toBe(200);
+    expect(h.body.home.glance.salesPerMonth).toBeGreaterThan(0);
+    expect(h.body.home.attention.length).toBeLessThanOrEqual(3);
+    const cur = h.body.home.glance.profitPerMonth;
+    const g = await call('POST', `/api/companies/${tallyId}/goals`, admin, { type: 'profit', target: cur + 50000 });
+    expect(g.status).toBe(200);
+    const list = await call('GET', `/api/companies/${tallyId}/goals`, admin);
+    expect(list.body.goals[0].gapReason).toMatch(/short/);
+    expect((await call('GET', `/api/companies/${tallyId}/home`, admin)).body.home.glance.goal.progress).toBe(0);
+    expect((await call('POST', `/api/companies/${tallyId}/goals`, admin, { type: 'nonsense', target: 1 })).status).toBe(400);
+    await call('PATCH', `/api/companies/${tallyId}/goals/${g.body.id}`, admin, { status: 'dropped' });
   });
   it('simulate, stress and goal work', async () => {
     const s = await call('POST', `/api/companies/${tallyId}/simulate`, admin, { decisions: [{ type: 'hire', count: 1, costPerMonth: 40000, startMonth: 1 }] });
@@ -173,7 +229,7 @@ describe('manual entry (no Tally)', () => {
 });
 
 describe('client role', () => {
-  it('a client sees only companies they are a member of and cannot change anything', async () => {
+  it('an owner (client role) sees only their companies, can confirm their own costs, connect their own Tally, and cannot administer', async () => {
     const u = await call('POST', '/api/users', admin, { name: 'Client', email: 'client@x.test', password: 'client-pass-1', role: 'client', companyIds: [tallyId] });
     expect(u.status).toBe(200);
     clientTok = (await call('POST', '/api/auth/login', null, { email: 'client@x.test', password: 'client-pass-1' })).body.token;
@@ -181,8 +237,29 @@ describe('client role', () => {
     expect(list.body.map((c: any) => c.id)).toEqual([tallyId]);
     expect((await call('GET', `/api/companies/${manualId}/analysis`, clientTok)).status).toBe(404);
     expect((await call('GET', `/api/companies/${tallyId}/analysis`, clientTok)).status).toBe(200);
-    expect((await call('PUT', `/api/companies/${tallyId}/classification`, clientTok, { ledger: 'Rent', cls: 'variable' })).status).toBe(403);
-    expect((await call('POST', `/api/companies/${tallyId}/agent-token`, clientTok, {})).status).toBe(403);
+    expect((await call('PUT', `/api/companies/${tallyId}/classification`, clientTok, { items: [{ ledger: 'Rent', reset: true }] })).status).toBe(200);
+    expect((await call('PUT', `/api/companies/${manualId}/classification`, clientTok, { items: [{ ledger: 'Rent', reset: true }] })).status).toBe(404);
+    expect((await call('PATCH', `/api/companies/${tallyId}`, clientTok, { name: 'Hijack' })).status).toBe(403);
+    expect((await call('POST', `/api/companies/${tallyId}/agent-token`, clientTok, {})).status).toBe(200);
+    expect((await call('POST', `/api/companies/${tallyId}/sync-request`, clientTok, {})).status).toBe(200);
     expect((await call('GET', '/api/users', clientTok)).status).toBe(403);
+  });
+  it('an owner can add goals, save owner inputs, drill into a stock item, and enter figures for their own typed-in company', async () => {
+    expect((await call('POST', `/api/companies/${tallyId}/goals`, clientTok, { type: 'fixed', target: 1 })).status).toBe(200);
+    const inp = await call('PUT', `/api/companies/${tallyId}/owner-inputs`, clientTok, { principalPerMonth: 20000, financingRate: 0.12, plannedCapex: [{ week: 3, amount: 100000, label: 'Van' }] });
+    expect(inp.status).toBe(200);
+    expect((await call('GET', `/api/companies/${tallyId}/owner-inputs`, clientTok)).body.owner.plannedCapex[0].label).toBe('Van');
+    const item = await call('GET', `/api/companies/${tallyId}/trace/item?name=Widget`, clientTok);
+    expect(item.status).toBe(200);
+    expect(item.body.count).toBeGreaterThan(0);
+    expect(item.body.sold.qty).toBeGreaterThan(0);
+    expect(item.body.vouchers[0].id).toBeTruthy();
+    for (const key of ['revenue', 'receivables', 'cash', 'inventory']) expect((await call('GET', `/api/companies/${tallyId}/trace/figure?key=${key}`, clientTok)).status).toBe(200);
+    const mk = await call('POST', '/api/users', admin, { name: 'Baker', email: 'baker@x.test', password: 'baker-pass-1', role: 'client', companyIds: [manualId] });
+    expect(mk.status).toBe(200);
+    const bt = (await call('POST', '/api/auth/login', null, { email: 'baker@x.test', password: 'baker-pass-1' })).body.token;
+    const body = { periodEnd: '2026-10-28', label: 'Oct', months: 1, inputs: { R: 100000, VC: 60000, FC: 20000, PUR: 50000, INT: 0, BS_CASH: 10000, BS_INV: 5000, BS_AR: 8000, BS_AP: 6000 } };
+    expect((await call('PUT', `/api/companies/${manualId}/manual-periods`, bt, body)).status).toBe(200);
+    expect((await call('PUT', `/api/companies/${tallyId}/manual-periods`, bt, body)).status).toBe(404);
   });
 });

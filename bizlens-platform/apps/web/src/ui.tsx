@@ -34,21 +34,22 @@ export function Drawer({ title, onClose, children }: { title: ReactNode; onClose
 }
 
 /* ── trace: any figure can be opened down to its ledgers and vouchers ── */
-interface TraceApi { ledger: (name: string) => void; figure: (key: string, label?: string) => void; voucher: (id: string) => void }
-const TraceCtx = createContext<TraceApi>({ ledger() {}, figure() {}, voucher() {} });
+interface TraceApi { item: (name: string) => void; ledger: (name: string) => void; figure: (key: string, label?: string) => void; voucher: (id: string) => void }
+const TraceCtx = createContext<TraceApi>({ item() {}, ledger() {}, figure() {}, voucher() {} });
 export const useTrace = () => useContext(TraceCtx);
 
-type TraceState = { kind: 'ledger'; name: string } | { kind: 'figure'; key: string; label?: string } | { kind: 'voucher'; id: string } | null;
+type TraceState = { kind: 'ledger'; name: string } | { kind: 'item'; name: string } | { kind: 'figure'; key: string; label?: string } | { kind: 'voucher'; id: string } | null;
 
 export function TraceProvider({ companyId, range, children }: { companyId: number; range: { from?: string; to?: string }; children: ReactNode }) {
   const [stack, setStack] = useState<NonNullable<TraceState>[]>([]);
   const top = stack[stack.length - 1] ?? null;
   const push = (t: NonNullable<TraceState>) => setStack((s) => [...s, t]);
-  const value: TraceApi = { ledger: (name) => push({ kind: 'ledger', name }), figure: (key, label) => push({ kind: 'figure', key, label }), voucher: (id) => push({ kind: 'voucher', id }) };
+  const value: TraceApi = { item: (name) => push({ kind: 'item', name }), ledger: (name) => push({ kind: 'ledger', name }), figure: (key, label) => push({ kind: 'figure', key, label }), voucher: (id) => push({ kind: 'voucher', id }) };
   return <TraceCtx.Provider value={value}>{children}
-    {top && <Drawer title={top.kind === 'ledger' ? top.name : top.kind === 'figure' ? (top.label ?? top.key) : 'Voucher'} onClose={() => setStack([])}>
+    {top && <Drawer title={top.kind === 'ledger' || top.kind === 'item' ? top.name : top.kind === 'figure' ? (top.label ?? top.key) : 'Voucher'} onClose={() => setStack([])}>
       {stack.length > 1 && <button className="btn small" style={{ marginBottom: 10 }} onClick={() => setStack((s) => s.slice(0, -1))}>← Back</button>}
       {top.kind === 'ledger' && <LedgerTrace companyId={companyId} name={top.name} range={range} />}
+      {top.kind === 'item' && <ItemTraceView companyId={companyId} name={top.name} range={range} />}
       {top.kind === 'figure' && <FigureTrace companyId={companyId} k={top.key} range={range} />}
       {top.kind === 'voucher' && <VoucherTrace companyId={companyId} id={top.id} />}
     </Drawer>}
@@ -62,12 +63,27 @@ function LedgerTrace({ companyId, name, range }: { companyId: number; name: stri
   const { data, error, loading } = useLoad<any>(() => api(`/api/companies/${companyId}/trace/ledger?name=${encodeURIComponent(name)}&offset=${offset}&limit=50${qs(range)}`), [companyId, name, offset]);
   if (loading) return <Spinner />;
   if (error) return <Notice tone="bad">{error}</Notice>;
+  const flip = ['sales', 'direct_inc', 'indirect_inc'].includes(data.kind) ? -1 : 1; // income is stored as a credit; show it as a positive amount
   return <div className="stack">
-    <div className="row wrap gap16"><div><div className="sub">Total in period</div><b className="num">{inrFull(data.total)}</b></div><div><div className="sub">Group</div>{data.kind}</div><div><div className="sub">Vouchers</div>{data.count}</div></div>
+    <div className="row wrap gap16"><div><div className="sub">Total in period</div><b className="num">{inrFull(flip * data.total)}</b></div><div><div className="sub">Group</div>{data.kind}</div><div><div className="sub">Vouchers</div>{data.count}</div></div>
     <div className="scroll"><table><thead><tr><th>Date</th><th>Type</th><th>No.</th><th>Against</th><th className="r">Amount</th></tr></thead><tbody>
-      {data.vouchers.map((v: any) => <tr key={v.id} className="click" onClick={() => t.voucher(v.id)}><td>{dateLabel(v.date)}</td><td>{v.type}</td><td>{v.number}</td><td className="small">{(v.counter ?? []).slice(0, 2).join(', ')}</td><td className="r"><Money v={v.amount} full /></td></tr>)}
+      {data.vouchers.map((v: any) => <tr key={v.id} className="click" onClick={() => t.voucher(v.id)}><td>{dateLabel(v.date)}</td><td>{v.type}</td><td>{v.number}</td><td className="small">{(v.counter ?? []).slice(0, 2).join(', ')}</td><td className="r"><Money v={flip * v.amount} full /></td></tr>)}
     </tbody></table></div>
     <div className="row"><button className="btn small" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 50))}>Previous</button><span className="sub grow center">{offset + 1}–{Math.min(data.count, offset + 50)} of {data.count}</span><button className="btn small" disabled={offset + 50 >= data.count} onClick={() => setOffset(offset + 50)}>Next</button></div>
+  </div>;
+}
+function ItemTraceView({ companyId, name, range }: { companyId: number; name: string; range: { from?: string; to?: string } }) {
+  const [offset, setOffset] = useState(0);
+  const t = useTrace();
+  const { data, error, loading } = useLoad<any>(() => api(`/api/companies/${companyId}/trace/item?name=${encodeURIComponent(name)}&offset=${offset}&limit=50${qs(range)}`), [companyId, name, offset]);
+  if (loading) return <Spinner />;
+  if (error) return <Notice tone="bad">{error}</Notice>;
+  return <div className="stack">
+    <div className="row wrap gap16"><div><div className="sub">Sold</div><b className="num">{data.sold.qty.toLocaleString('en-IN')} · {inrFull(data.sold.amount)}</b></div><div><div className="sub">Bought</div><b className="num">{data.bought.qty.toLocaleString('en-IN')} · {inrFull(data.bought.amount)}</b></div><div><div className="sub">Vouchers</div>{data.count}</div></div>
+    <div className="scroll"><table><thead><tr><th>Date</th><th>Type</th><th>No.</th><th>Party</th><th className="r">Qty</th><th className="r">Rate</th><th className="r">Amount</th></tr></thead><tbody>
+      {data.vouchers.map((v: any, i: number) => <tr key={v.id + i} className="click" onClick={() => t.voucher(v.id)}><td>{dateLabel(v.date)}</td><td>{v.type}</td><td>{v.number}</td><td className="small">{v.party ?? '—'}</td><td className="r">{v.qty.toLocaleString('en-IN')}</td><td className="r">{inrFull(v.rate)}</td><td className="r">{inrFull(v.amount)}</td></tr>)}
+    </tbody></table></div>
+    <div className="row"><button className="btn small" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 50))}>Previous</button><span className="sub grow center">{data.count ? offset + 1 : 0}–{Math.min(data.count, offset + 50)} of {data.count}</span><button className="btn small" disabled={offset + 50 >= data.count} onClick={() => setOffset(offset + 50)}>Next</button></div>
   </div>;
 }
 function FigureTrace({ companyId, k, range }: { companyId: number; k: string; range: { from?: string; to?: string } }) {

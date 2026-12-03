@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  analyseManual, baseFromReport, benchmark, BENCH_METRICS, budgetVsActual, planGoal, simulate, stressTest, traceFigure, traceLedger, traceVoucher,
+  analyseManual, baseFromOwner, buildHome, currentValue, goalProgress, GOAL_TYPES, manualHome, type GoalDef, toLegacyCls, type CostTag, baseFromReport, benchmark, BENCH_METRICS, budgetVsActual, planGoal, simulate, stressTest, traceFigure, traceItem, traceLedger, traceVoucher,
   type Decision, type FigureKey, type Metrics, DEFAULT_THRESHOLDS
 } from '@bizlens/engine';
 import type { Db } from './db.ts';
@@ -19,6 +19,23 @@ const str = (v: unknown, name: string, max = 200): string => {
 };
 const num = (v: unknown, name: string): number => { const n = Number(v); if (!Number.isFinite(n)) throw fail(400, `${name} must be a number`); return n; };
 const isDate = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+
+export interface SyncReason { code: string; message: string }
+/** Pure check of an agent's verification report against what the server staged. Empty list = safe to publish. */
+export function verifySync(v: any, staged: { vouchers: number; ledgers: number; groups: number }): SyncReason[] {
+  const out: SyncReason[] = [];
+  if (!v || typeof v !== 'object') return [{ code: 'no-report', message: 'The agent sent no verification report.' }];
+  if (Number(v.sentVouchers) !== staged.vouchers) out.push({ code: 'upload-incomplete', message: `Upload incomplete: the agent sent ${v.sentVouchers} vouchers but the server holds ${staged.vouchers}.` });
+  if (Number(v.sentLedgers) !== staged.ledgers) out.push({ code: 'upload-incomplete', message: `Upload incomplete: ${v.sentLedgers} ledgers sent, ${staged.ledgers} received.` });
+  if (v.countMatch === false) out.push({ code: 'count-mismatch', message: `Voucher count differs from Tally (Tally reports ${v.tallyCount}, read ${v.sentVouchers}).` });
+  if (v.sourceChanged === true) out.push({ code: 'source-changed', message: 'Tally data changed while it was being read.' });
+  if (Array.isArray(v.gaps) && v.gaps.length) out.push({ code: 'coverage-gap', message: `${v.gaps.length} date range(s) could not be read from Tally.` });
+  if (staged.ledgers === 0 || staged.groups === 0) out.push({ code: 'masters-missing', message: 'Ledger or group masters are missing.' });
+  return out;
+}
+async function clearStage(db: Db, cid: number) {
+  for (const tbl of ['ledger_groups', 'ledgers', 'stock_items', 'pending_bills', 'vouchers']) await db.query(`DELETE FROM stage_${tbl} WHERE company_id=$1`, [cid]);
+}
 
 export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<FastifyInstance> {
   const app = Fastify({ logger: false, bodyLimit: 25 * 1024 * 1024 });
@@ -63,7 +80,7 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     }
     return c;
   };
-  const staff = (req: FastifyRequest) => { if (req.user!.role === 'client') throw fail(403, 'This action is for your advisor.'); };
+  const staff = (req: FastifyRequest) => { if (req.user!.role === 'client') throw fail(403, 'Admins only.'); };
 
   const attempts = new Map<string, { n: number; until: number }>();
   const tooMany = (k: string) => { const a = attempts.get(k); return !!a && a.n >= 8 && a.until > Date.now(); };
@@ -137,7 +154,7 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
   });
   app.get('/api/companies/:id', { preHandler: authUser }, async (req) => {
     const c = await companyFor(req);
-    const syncs = await db.query('SELECT id, started_at, finished_at, status, mode, window_from, window_to, vouchers, note FROM sync_runs WHERE company_id=$1 ORDER BY id DESC LIMIT 5', [c.id]);
+    const syncs = await db.query('SELECT id, started_at, finished_at, status, mode, window_from, window_to, vouchers, note, reasons, verification FROM sync_runs WHERE company_id=$1 ORDER BY id DESC LIMIT 5', [c.id]);
     const agent = (await db.query<{ last_seen: string | null }>('SELECT max(last_seen) AS last_seen FROM agent_tokens WHERE company_id=$1', [c.id]))[0];
     return { ...c, settings: c.settings, syncs, agentLastSeen: agent?.last_seen ?? null };
   });
@@ -163,7 +180,6 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     return { ok: true };
   });
   app.post('/api/companies/:id/agent-token', { preHandler: authUser }, async (req) => {
-    staff(req);
     const c = await companyFor(req);
     if (c.source !== 'tally') throw fail(400, 'Only Tally companies use the agent.');
     const t = newAgentToken();
@@ -171,7 +187,6 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     return { token: t, note: 'Copy this now — it is shown only once.' };
   });
   app.post('/api/companies/:id/sync-request', { preHandler: authUser }, async (req) => {
-    staff(req);
     const c = await companyFor(req);
     await db.query('UPDATE companies SET sync_requested=true WHERE id=$1', [c.id]);
     return { ok: true };
@@ -186,6 +201,8 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     const b = req.body as any;
     if (!isDate(b.from) || !isDate(b.to)) throw fail(400, 'from/to must be YYYY-MM-DD');
     const mode = b.mode === 'window' ? 'window' : 'full';
+    await db.query("UPDATE sync_runs SET status='failed', finished_at=now(), note='Superseded by a newer sync' WHERE company_id=$1 AND status='running'", [req.agentCompany]);
+    await clearStage(db, req.agentCompany!);
     const s = (await db.query<{ id: number }>('INSERT INTO sync_runs (company_id, window_from, window_to, mode) VALUES ($1,$2,$3,$4) RETURNING id', [req.agentCompany, b.from, b.to, mode]))[0];
     await db.query('UPDATE companies SET sync_requested=false WHERE id=$1', [req.agentCompany]);
     return { syncId: s.id };
@@ -212,20 +229,20 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     };
     switch (b.kind) {
       case 'groups':
-        await chunked(4, (r) => [cid, String(r.name), r.parent ?? null, sid], 'INSERT INTO ledger_groups (company_id,name,parent,sync_id) VALUES', 'ON CONFLICT (company_id,name) DO UPDATE SET parent=EXCLUDED.parent, sync_id=EXCLUDED.sync_id');
+        await chunked(4, (r) => [cid, String(r.name), r.parent ?? null, sid], 'INSERT INTO stage_ledger_groups (company_id,name,parent,sync_id) VALUES', 'ON CONFLICT (company_id,name) DO UPDATE SET parent=EXCLUDED.parent, sync_id=EXCLUDED.sync_id');
         break;
       case 'ledgers':
-        await chunked(8, (r) => [cid, String(r.name), String(r.parent ?? ''), Number(r.opening) || 0, r.reportedClosing == null ? null : Number(r.reportedClosing), r.gstin ?? null, r.creditPeriodDays ?? null, sid], 'INSERT INTO ledgers (company_id,name,parent,opening,reported_closing,gstin,credit_period,sync_id) VALUES', 'ON CONFLICT (company_id,name) DO UPDATE SET parent=EXCLUDED.parent, opening=EXCLUDED.opening, reported_closing=EXCLUDED.reported_closing, gstin=EXCLUDED.gstin, credit_period=EXCLUDED.credit_period, sync_id=EXCLUDED.sync_id');
+        await chunked(8, (r) => [cid, String(r.name), String(r.parent ?? ''), Number(r.opening) || 0, r.reportedClosing == null ? null : Number(r.reportedClosing), r.gstin ?? null, r.creditPeriodDays ?? null, sid], 'INSERT INTO stage_ledgers (company_id,name,parent,opening,reported_closing,gstin,credit_period,sync_id) VALUES', 'ON CONFLICT (company_id,name) DO UPDATE SET parent=EXCLUDED.parent, opening=EXCLUDED.opening, reported_closing=EXCLUDED.reported_closing, gstin=EXCLUDED.gstin, credit_period=EXCLUDED.credit_period, sync_id=EXCLUDED.sync_id');
         break;
       case 'vouchers':
-        await chunked(13, (r) => [cid, String(r.id), String(r.date), String(r.type ?? ''), String(r.baseType ?? 'other'), r.number ?? '', r.party ?? null, r.narration ?? '', !!r.cancelled, !!r.optional, JSON.stringify(r.entries ?? []), JSON.stringify(r.inventory ?? []), sid], 'INSERT INTO vouchers (company_id,id,date,type,base_type,number,party,narration,cancelled,optional,entries,inventory,sync_id) VALUES', 'ON CONFLICT (company_id,id) DO UPDATE SET date=EXCLUDED.date,type=EXCLUDED.type,base_type=EXCLUDED.base_type,number=EXCLUDED.number,party=EXCLUDED.party,narration=EXCLUDED.narration,cancelled=EXCLUDED.cancelled,optional=EXCLUDED.optional,entries=EXCLUDED.entries,inventory=EXCLUDED.inventory,sync_id=EXCLUDED.sync_id');
+        await chunked(13, (r) => [cid, String(r.id), String(r.date), String(r.type ?? ''), String(r.baseType ?? 'other'), r.number ?? '', r.party ?? null, r.narration ?? '', !!r.cancelled, !!r.optional, JSON.stringify(r.entries ?? []), JSON.stringify(r.inventory ?? []), sid], 'INSERT INTO stage_vouchers (company_id,id,date,type,base_type,number,party,narration,cancelled,optional,entries,inventory,sync_id) VALUES', 'ON CONFLICT (company_id,id) DO UPDATE SET date=EXCLUDED.date,type=EXCLUDED.type,base_type=EXCLUDED.base_type,number=EXCLUDED.number,party=EXCLUDED.party,narration=EXCLUDED.narration,cancelled=EXCLUDED.cancelled,optional=EXCLUDED.optional,entries=EXCLUDED.entries,inventory=EXCLUDED.inventory,sync_id=EXCLUDED.sync_id');
         await db.query('UPDATE sync_runs SET vouchers=vouchers+$1 WHERE id=$2', [rows.length, sid]);
         break;
       case 'pendingBills':
-        await chunked(9, (r) => [cid, String(r.ledger), String(r.ref ?? ''), r.billDate ?? null, r.dueDate ?? null, r.creditPeriodDays ?? null, Number(r.amount) || 0, !!r.isAdvance, sid], 'INSERT INTO pending_bills (company_id,ledger,ref,bill_date,due_date,credit_days,amount,is_advance,sync_id) VALUES', '');
+        await chunked(9, (r) => [cid, String(r.ledger), String(r.ref ?? ''), r.billDate ?? null, r.dueDate ?? null, r.creditPeriodDays ?? null, Number(r.amount) || 0, !!r.isAdvance, sid], 'INSERT INTO stage_pending_bills (company_id,ledger,ref,bill_date,due_date,credit_days,amount,is_advance,sync_id) VALUES', '');
         break;
       case 'stockItems':
-        await chunked(8, (r) => [cid, String(r.name), r.unit ?? null, Number(r.openingQty) || 0, Number(r.openingValue) || 0, Number(r.closingQty) || 0, Number(r.closingValue) || 0, sid], 'INSERT INTO stock_items (company_id,name,unit,opening_qty,opening_value,closing_qty,closing_value,sync_id) VALUES', 'ON CONFLICT (company_id,name) DO UPDATE SET unit=EXCLUDED.unit,opening_qty=EXCLUDED.opening_qty,opening_value=EXCLUDED.opening_value,closing_qty=EXCLUDED.closing_qty,closing_value=EXCLUDED.closing_value,sync_id=EXCLUDED.sync_id');
+        await chunked(8, (r) => [cid, String(r.name), r.unit ?? null, Number(r.openingQty) || 0, Number(r.openingValue) || 0, Number(r.closingQty) || 0, Number(r.closingValue) || 0, sid], 'INSERT INTO stage_stock_items (company_id,name,unit,opening_qty,opening_value,closing_qty,closing_value,sync_id) VALUES', 'ON CONFLICT (company_id,name) DO UPDATE SET unit=EXCLUDED.unit,opening_qty=EXCLUDED.opening_qty,opening_value=EXCLUDED.opening_value,closing_qty=EXCLUDED.closing_qty,closing_value=EXCLUDED.closing_value,sync_id=EXCLUDED.sync_id');
         break;
       default: throw fail(400, 'Unknown data kind.');
     }
@@ -238,17 +255,33 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     const cid = req.agentCompany!;
     if (!b.ok) {
       await db.query("UPDATE sync_runs SET status='failed', finished_at=now(), note=$1 WHERE id=$2", [String(b.note ?? 'Agent reported failure').slice(0, 500), sid]);
+      await clearStage(db, cid);
       return { ok: true };
+    }
+    // Trust gate: the server checks what it actually received against what the agent says it read.
+    const cnt = async (tbl: string) => Number((await db.query<{ n: string }>(`SELECT count(*) AS n FROM ${tbl} WHERE company_id=$1 AND sync_id=$2`, [cid, sid]))[0].n);
+    const staged = { vouchers: await cnt('stage_vouchers'), ledgers: await cnt('stage_ledgers'), groups: await cnt('stage_ledger_groups') };
+    const reasons = verifySync(b.verification, staged);
+    if (reasons.length) {
+      await db.query("UPDATE sync_runs SET status='rejected', finished_at=now(), note=$1, verification=$2, reasons=$3 WHERE id=$4", ['Not published: ' + reasons.map((r) => r.message).join(' '), JSON.stringify(b.verification ?? null), JSON.stringify(reasons), sid]);
+      await clearStage(db, cid);
+      return { ok: false, rejected: true, reasons };
     }
     await db.tx(async (t) => {
       // masters & pending bills are replaced wholesale; vouchers only inside the synced window
-      for (const tbl of ['ledger_groups', 'ledgers', 'stock_items', 'pending_bills']) await t.query(`DELETE FROM ${tbl} WHERE company_id=$1 AND (sync_id IS NULL OR sync_id<>$2)`, [cid, sid]);
-      await t.query('DELETE FROM vouchers WHERE company_id=$1 AND date>=$2 AND date<=$3 AND (sync_id IS NULL OR sync_id<>$4)', [cid, s.window_from, s.window_to, sid]);
+      for (const tbl of ['ledger_groups', 'ledgers', 'stock_items', 'pending_bills']) {
+        await t.query(`DELETE FROM ${tbl} WHERE company_id=$1`, [cid]);
+        await t.query(`INSERT INTO ${tbl} SELECT * FROM stage_${tbl} WHERE company_id=$1 AND sync_id=$2`, [cid, sid]);
+      }
+      await t.query('DELETE FROM vouchers WHERE company_id=$1 AND date>=$2 AND date<=$3', [cid, s.window_from, s.window_to]);
+      await t.query('DELETE FROM vouchers WHERE company_id=$1 AND id IN (SELECT id FROM stage_vouchers WHERE company_id=$1 AND sync_id=$2)', [cid, sid]);
+      await t.query('INSERT INTO vouchers SELECT * FROM stage_vouchers WHERE company_id=$1 AND sync_id=$2', [cid, sid]);
       const range = (await t.query<{ mn: string; mx: string }>('SELECT min(date) AS mn, max(date) AS mx FROM vouchers WHERE company_id=$1', [cid]))[0];
       const from = s.mode === 'full' ? s.window_from : (await t.query<{ books_from: string | null }>('SELECT books_from FROM companies WHERE id=$1', [cid]))[0].books_from ?? s.window_from;
       const to = s.window_to > (range?.mx ?? '') ? s.window_to : range?.mx ?? s.window_to;
       await t.query('UPDATE companies SET books_from=$1, books_to=$2, as_of=$3, last_sync_at=now(), data_version=data_version+1 WHERE id=$4', [from, to, typeof b.asOf === 'string' && isDate(b.asOf) ? b.asOf : to, cid]);
-      await t.query("UPDATE sync_runs SET status='ok', finished_at=now(), note=$1 WHERE id=$2", [String(b.note ?? '').slice(0, 500), sid]);
+      await t.query("UPDATE sync_runs SET status='ok', finished_at=now(), note=$1, verification=$2 WHERE id=$3", [String(b.note ?? '').slice(0, 500), JSON.stringify(b.verification ?? null), sid]);
+      for (const tbl of ['ledger_groups', 'ledgers', 'stock_items', 'pending_bills', 'vouchers']) await t.query(`DELETE FROM stage_${tbl} WHERE company_id=$1`, [cid]);
     });
     forget(cid);
     const c = (await getCompany(db, cid))!;
@@ -271,12 +304,77 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     return { mode: 'tally', ...e.bundle };
   });
 
+  /* ── numbers only the owner knows: loan principal, planned purchases, withdrawals ── */
+  app.put('/api/companies/:id/owner-inputs', { preHandler: authUser }, async (req) => {
+    const c = await companyFor(req);
+    const b = (req.body ?? {}) as any;
+    const cur = { ...(c.settings?.owner ?? {}) } as Record<string, unknown>;
+    const money = (v: unknown, k: string) => { const n = Number(v); if (!Number.isFinite(n) || n < 0 || n > 1e12) throw fail(400, `${k} must be a positive amount.`); return n; };
+    for (const k of ['principalPerMonth', 'committedPerMonth', 'drawingsPerMonth']) if (k in b) { if (b[k] === null || b[k] === '') delete cur[k]; else cur[k] = money(b[k], k); }
+    if ('financingRate' in b) { if (b.financingRate === null || b.financingRate === '') delete cur.financingRate; else { const r = Number(b.financingRate); if (!(r >= 0 && r <= 0.6)) throw fail(400, 'Financing rate must be between 0 and 60%.'); cur.financingRate = r; } }
+    if ('plannedCapex' in b) cur.plannedCapex = (Array.isArray(b.plannedCapex) ? b.plannedCapex : []).slice(0, 12).map((x: any) => ({ week: Math.min(13, Math.max(1, Math.round(Number(x.week) || 1))), amount: money(x.amount, 'amount'), label: String(x.label ?? '').slice(0, 60) }));
+    await db.query('UPDATE companies SET settings=$1, data_version=data_version+1 WHERE id=$2', [JSON.stringify({ ...c.settings, owner: cur }), c.id]);
+    forget(c.id);
+    return { ok: true, owner: cur };
+  });
+  app.get('/api/companies/:id/owner-inputs', { preHandler: authUser }, async (req) => ({ owner: (await companyFor(req)).settings?.owner ?? {} }));
+
+  /* ── owner views: home and goals ── */
+  const goalRows = async (cid: number) => db.query<any>("SELECT * FROM goals WHERE company_id=$1 AND status<>'dropped' ORDER BY (status='active') DESC, id", [cid]);
+  const goalDef = (g: any): GoalDef => ({ type: g.type, target: g.target, baseline: g.baseline, startedOn: g.started_on, dueBy: g.due_by, plan: g.plan, note: g.note });
+  app.get('/api/companies/:id/home', { preHandler: authUser }, async (req) => {
+    const c = await companyFor(req);
+    if (c.source === 'manual') { const h = manualHome(await manualNow(c)); return h ? { mode: 'manual', home: h } : { mode: 'manual', empty: true }; }
+    const e = await getAnalysis(db, c);
+    if (!e) return { mode: 'tally', empty: true };
+    const first = (await goalRows(c.id)).find((g: any) => g.status === 'active');
+    const gp = first ? goalProgress(goalDef(first), e.bundle, e.bundle.to) : null;
+    const meta = first ? GOAL_TYPES.find((t) => t.type === first.type) : null;
+    return { mode: 'tally', home: buildHome(e.ix, e.bundle, first && gp && meta ? { title: meta.label, progress: gp.progress } : null) };
+  });
+  app.get('/api/companies/:id/goals', { preHandler: authUser }, async (req) => {
+    const c = await companyFor(req);
+    const e = c.source === 'tally' ? await getAnalysis(db, c) : null;
+    if (!e) return { types: GOAL_TYPES, goals: [] };
+    const base = baseFromOwner(e.bundle.report, e.bundle.owner);
+    return { types: GOAL_TYPES, goals: (await goalRows(c.id)).map((g: any) => ({ id: g.id, type: g.type, state: g.status, note: g.note, plan: g.plan, dueBy: g.due_by, startedOn: g.started_on, ...goalProgress(goalDef(g), e.bundle, e.bundle.to, base) })) };
+  });
+  app.post('/api/companies/:id/goals', { preHandler: authUser }, async (req) => {
+    const c = await companyFor(req);
+    const b = req.body as any;
+    const meta = GOAL_TYPES.find((t) => t.type === b?.type);
+    if (!meta) throw fail(400, 'Unknown goal.');
+    const e = await getAnalysis(db, c);
+    if (!e) throw fail(400, 'No data yet.');
+    const baseline = currentValue(meta.type, e.bundle);
+    if (baseline == null) throw fail(400, 'This goal cannot be measured yet.');
+    const target = num(b.target, 'target');
+    const r = (await db.query<{ id: number }>('INSERT INTO goals (company_id, type, target, baseline, started_on, due_by, note, plan, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id', [c.id, meta.type, target, baseline, e.bundle.to, isDate(b.dueBy) ? b.dueBy : null, typeof b.note === 'string' ? b.note.slice(0, 300) : null, Array.isArray(b.plan) ? JSON.stringify(b.plan.slice(0, 12)) : null, req.user!.uid]))[0];
+    return { id: r.id };
+  });
+  app.patch('/api/companies/:id/goals/:gid', { preHandler: authUser }, async (req) => {
+    const c = await companyFor(req);
+    const gid = Number((req.params as any).gid);
+    const g = (await db.query<any>('SELECT * FROM goals WHERE id=$1 AND company_id=$2', [gid, c.id]))[0];
+    if (!g) throw fail(404, 'Goal not found.');
+    const b = req.body as any;
+    await db.query('UPDATE goals SET target=$1, due_by=$2, note=$3, plan=$4, status=$5 WHERE id=$6', [b.target != null ? num(b.target, 'target') : g.target, b.dueBy === undefined ? g.due_by : isDate(b.dueBy) ? b.dueBy : null, b.note === undefined ? g.note : String(b.note ?? '').slice(0, 300), b.plan === undefined ? (g.plan ? JSON.stringify(g.plan) : null) : Array.isArray(b.plan) ? JSON.stringify(b.plan.slice(0, 12)) : null, ['active', 'done', 'dropped'].includes(b.status) ? b.status : g.status, gid]);
+    return { ok: true };
+  });
+
   app.get('/api/companies/:id/trace/ledger', { preHandler: authUser }, async (req) => {
     const c = await companyFor(req);
     const q = req.query as any;
     const e = await getAnalysis(db, c, rangeOf(req));
     if (!e) throw fail(404, 'No data yet.');
     return traceLedger(e.ix, str(q.name, 'name'), e.bundle.from, e.bundle.to, Math.max(0, Number(q.offset) || 0), Math.min(500, Number(q.limit) || 100));
+  });
+  app.get('/api/companies/:id/trace/item', { preHandler: authUser }, async (req) => {
+    const c = await companyFor(req);
+    const q = req.query as any;
+    const e = await getAnalysis(db, c, rangeOf(req));
+    if (!e) throw fail(404, 'No data yet.');
+    return traceItem(e.ix, str(q.name, 'name'), e.bundle.from, e.bundle.to, Math.max(0, Number(q.offset) || 0), Math.min(500, Number(q.limit) || 100));
   });
   app.get('/api/companies/:id/trace/figure', { preHandler: authUser }, async (req) => {
     const c = await companyFor(req);
@@ -293,14 +391,17 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
   });
 
   app.put('/api/companies/:id/classification', { preHandler: authUser }, async (req) => {
-    staff(req);
     const c = await companyFor(req);
     const items = Array.isArray((req.body as any)?.items) ? (req.body as any).items : [(req.body as any)];
     for (const it of items) {
-      const cls = str(it.cls, 'cls');
-      if (!['variable', 'fixed', 'semi', 'interest', 'depreciation', 'ignore'].includes(cls)) throw fail(400, 'Unknown class.');
+      let cls = typeof it.cls === 'string' ? it.cls : '';
+      const tagsIn = Array.isArray(it.tags) ? it.tags.filter((t: unknown) => typeof t === 'string' && ['interest', 'noncash', 'tax', 'oneoff', 'ignore'].includes(t)) : null;
+      const tags = tagsIn as CostTag[] | null;
+      // the owner-facing review sends a bucket plus tags; older code paths still read one class, so derive it
+      if (it.bucket === 'variable' || it.bucket === 'fixed') cls = toLegacyCls(it.bucket, Math.min(1, Math.max(0, Number(it.varShare ?? (it.bucket === 'variable' ? 1 : 0)))), tags ?? []);
+      if (!it.reset && !['variable', 'fixed', 'semi', 'interest', 'depreciation', 'ignore'].includes(cls)) throw fail(400, 'Unknown class.');
       if (it.reset) await db.query('DELETE FROM cost_class WHERE company_id=$1 AND ledger=$2', [c.id, str(it.ledger, 'ledger')]);
-      else await db.query('INSERT INTO cost_class (company_id, ledger, cls, var_share, confirmed_by) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (company_id, ledger) DO UPDATE SET cls=EXCLUDED.cls, var_share=EXCLUDED.var_share, confirmed_by=EXCLUDED.confirmed_by, updated_at=now()', [c.id, str(it.ledger, 'ledger'), cls, cls === 'semi' ? Math.min(1, Math.max(0, Number(it.varShare ?? 0.5))) : null, req.user!.uid]);
+      else await db.query('INSERT INTO cost_class (company_id, ledger, cls, var_share, tags, confirmed_by) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (company_id, ledger) DO UPDATE SET cls=EXCLUDED.cls, var_share=EXCLUDED.var_share, tags=EXCLUDED.tags, confirmed_by=EXCLUDED.confirmed_by, updated_at=now()', [c.id, str(it.ledger, 'ledger'), cls, cls === 'semi' ? Math.min(1, Math.max(0, Number(it.varShare ?? 0.5))) : null, tags ? JSON.stringify(tags) : null, req.user!.uid]);
     }
     await db.query('UPDATE companies SET data_version=data_version+1 WHERE id=$1', [c.id]);
     forget(c.id);
@@ -317,8 +418,7 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     }
     const e = await getAnalysis(db, c);
     if (!e) throw fail(400, 'No data yet.');
-    const dep = e.bundle.classification.filter((x) => x.cls === 'depreciation').reduce((t, x) => t + e.ix.movement(x.ledger, e.bundle.from, e.bundle.to), 0);
-    return { base: baseFromReport(e.bundle.report, dep), salesHistory: e.bundle.monthly.sales };
+    return { base: baseFromOwner(e.bundle.report, e.bundle.owner, e.bundle.loan.principalPerMonth), salesHistory: e.bundle.ownerMonthly.sales };
   };
   const decisions = (b: any): Decision[] => (Array.isArray(b?.decisions) ? b.decisions : []).filter((d: any) => d && typeof d.type === 'string').slice(0, 12);
   app.post('/api/companies/:id/simulate', { preHandler: authUser }, async (req) => { const c = await companyFor(req); const { base } = await simBase(c); return simulate(base, decisions(req.body), 12); });
@@ -360,7 +460,6 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
   /* ── manual entry ── */
   app.get('/api/companies/:id/manual-periods', { preHandler: authUser }, async (req) => { const c = await companyFor(req); return loadManualPeriods(db, c.id); });
   app.put('/api/companies/:id/manual-periods', { preHandler: authUser }, async (req) => {
-    staff(req);
     const c = await companyFor(req);
     if (c.source !== 'manual') throw fail(400, 'This company uses Tally.');
     const b = req.body as any;
@@ -376,7 +475,6 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     return { ok: true };
   });
   app.delete('/api/companies/:id/manual-periods/:pid', { preHandler: authUser }, async (req) => {
-    staff(req);
     const c = await companyFor(req);
     await db.query('DELETE FROM manual_periods WHERE id=$1 AND company_id=$2', [Number((req.params as any).pid), c.id]);
     await db.query('UPDATE companies SET data_version=data_version+1 WHERE id=$1', [c.id]);

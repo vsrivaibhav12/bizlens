@@ -92,4 +92,8 @@ export interface Finding {
 
 export type CostClass = 'variable' | 'fixed' | 'semi' | 'interest' | 'depreciation' | 'ignore';
 
-export interface ClassOverride { ledger: string; cls: CostClass; varShare?: number }
+/** Special characteristics that sit on top of the fixed/variable behaviour. */
+export type CostTag = 'interest' | 'noncash' | 'tax' | 'oneoff' | 'ignore';
+export const COST_TAGS: CostTag[] = ['interest', 'noncash', 'tax', 'oneoff', 'ignore'];
+
+export interface ClassOverride { ledger: string; cls: CostClass; varShare?: number; tags?: CostTag[] }
