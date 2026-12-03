@@ -12,13 +12,14 @@ export function planWindow(today, years) {
   return { from: `${Number(s.slice(0, 4)) - Math.max(0, years)}-04-01`, to: today };
 }
 
+const rawApi = (...a) => api(...a);
 /** JSON call to the BizLens server with the agent token; retries transient failures. */
-export async function api(path, body, { method = body ? 'POST' : 'GET' } = {}) {
+export async function api(path, body, { method = body ? 'POST' : 'GET', token } = {}) {
   let last;
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
       const res = await fetch(config.serverUrl + path, {
-        method, headers: { authorization: `Bearer ${config.agentToken}`, 'content-type': 'application/json' },
+        method, headers: { authorization: `Bearer ${token ?? config.companies[0]?.agentToken ?? ''}`, 'content-type': 'application/json' },
         body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(120000)
       });
       const text = await res.text();
@@ -56,9 +57,11 @@ export async function runSync(opts = {}) {
   throw err;
 }
 
-async function runPass({ log = () => {}, today = iso(new Date()), mode = 'full' } = {}) {
+async function runPass({ company: co = config.companies[0], log = () => {}, today = iso(new Date()), mode = 'full' } = {}) {
+  if (!co?.agentToken) throw new Error('This agent is not paired with BizLens yet.');
+  const api = (path, body, o = {}) => rawApi(path, body, { ...o, token: co.agentToken });
   const poll = await api('/api/agent/poll');
-  const company = config.tallyCompany || poll.tallyCompany;
+  const company = co.tallyCompany || poll.tallyCompany;
   if (!company) throw new Error('No Tally company is set. Add "tallyCompany" to settings.json (the exact name shown in TallyPrime).');
   const { from, to } = planWindow(today, config.historyYears);
   const { syncId } = await api('/api/agent/sync/begin', { from, to, mode });

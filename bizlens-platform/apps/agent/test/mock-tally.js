@@ -159,6 +159,7 @@ function voucherXml(books, v, { mode, bloatN, opts }) {
 export async function startMock(options = {}) {
   const opts = { bloat: 40, port: 0, ...options };
   const books = opts.books || buildBooks(opts);
+  const all = [books, ...(opts.extraBooks ?? [])];            // a Tally install can hold several companies
   U = books.U; DEC = books.dec;
   const log = []; let reqCount = 0;
   const state = { books, log, opts, extraAdded: false };
@@ -170,6 +171,7 @@ export async function startMock(options = {}) {
     const id = (/<ID>([^<]*)<\/ID>/.exec(body) || [])[1] || '';
     const sv = (n) => { const m = new RegExp(`<${n}[^>]*>([^<]*)</${n}>`).exec(body); return m ? m[1] : null; };
     const company = sv('SVCURRENTCOMPANY') ? unesc(sv('SVCURRENTCOMPANY')) : null;
+    const books = all.find((b) => b.company === company) ?? all[0];
     const from = sv('SVFROMDATE') ? parseDate(sv('SVFROMDATE')) : books.from;
     const to = sv('SVTODATE') ? parseDate(sv('SVTODATE')) : books.to;
     const entry = { n: reqCount, id, from, to, lean: !body.includes('AllLedgerEntries.*') };
@@ -185,7 +187,7 @@ export async function startMock(options = {}) {
     try {
       if (id !== 'TB_Companies' && company && company !== books.company) { await write('<ENVELOPE><LINEERROR>Could not set \'SVCURRENTCOMPANY\' to \'' + esc(company) + '\'</LINEERROR></ENVELOPE>'); return res.end(); }
       if (id === 'TB_Companies') {
-        const companyRows = opts.noCompanyOpen ? '' : `<COMPANY NAME="${esc(books.company)}"><STARTINGFROM TYPE="Date">${books.from.replaceAll('-', '')}</STARTINGFROM><ENDINGAT TYPE="Date">${books.to.replaceAll('-', '')}</ENDINGAT></COMPANY>`;
+        const companyRows = opts.noCompanyOpen ? '' : all.map((b) => `<COMPANY NAME="${esc(b.company)}"><STARTINGFROM TYPE="Date">${b.from.replaceAll('-', '')}</STARTINGFROM><ENDINGAT TYPE="Date">${b.to.replaceAll('-', '')}</ENDINGAT></COMPANY>`).join('');
         await write(`${cmp}${companyRows}</COLLECTION></DATA></BODY></ENVELOPE>`);
       } else if (id === 'TB_Groups') {
         await write(cmp + books.groups.map(([n, p, rev]) => `<GROUP NAME="${esc(n)}"><PARENT TYPE="String">${p === 'Primary' ? '&#4; Primary' : esc(p)}</PARENT><ISREVENUE TYPE="Logical">${rev ? 'Yes' : 'No'}</ISREVENUE></GROUP>`).join('') + '</COLLECTION></DATA></BODY></ENVELOPE>');

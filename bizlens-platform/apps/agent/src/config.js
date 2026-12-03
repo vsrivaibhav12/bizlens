@@ -18,11 +18,18 @@ export const config = {};
 export function configure(over = {}) {
   const f = { ...readFile(), ...over };
   const e = process.env;
+  const agentToken = e.BIZLENS_AGENT_TOKEN || f.agentToken || '';
+  const tallyCompany = e.TALLY_COMPANY || f.tallyCompany || '';
+  // one agent, many companies; an old single-company settings file reads as a list of one
+  const listed = Array.isArray(f.companies) ? f.companies.filter((c) => c && c.agentToken) : [];
+  const companies = listed.length ? listed.map((c) => ({ tallyCompany: String(c.tallyCompany ?? ''), agentToken: String(c.agentToken) }))
+    : agentToken ? [{ tallyCompany, agentToken }] : [];
   Object.assign(config, {
     serverUrl: String(e.BIZLENS_SERVER || f.serverUrl || '').replace(/\/+$/, ''),
-    agentToken: e.BIZLENS_AGENT_TOKEN || f.agentToken || '',
+    companies,
+    agentToken,
     tallyUrl: String(e.TALLY_URL || f.tallyUrl || 'http://127.0.0.1:9000').replace(/\/+$/, ''),
-    tallyCompany: e.TALLY_COMPANY || f.tallyCompany || '',
+    tallyCompany,
     historyYears: num(f.historyYears, 2),
     syncEveryMinutes: num(f.syncEveryMinutes, 360),
     pollSeconds: num(f.pollSeconds, 30),
@@ -34,5 +41,12 @@ export function configure(over = {}) {
     fetchProfile: f.fetchProfile || 'auto'
   });
   return config;
+}
+
+/** Merge a patch into settings.json (pretty JSON) and reload the live config. */
+export function saveSettings(patch) {
+  const next = { ...readFile(), ...patch };
+  fs.writeFileSync(SETTINGS_FILE, JSON.stringify(next, null, 2) + '\n');
+  return configure();
 }
 configure();
