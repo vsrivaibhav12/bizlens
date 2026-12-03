@@ -16,6 +16,7 @@
     "demo": "tsx scripts/demo.ts",
     "typecheck": "tsc --noEmit -p apps/server && npm -w @bizlens/web run typecheck",
     "agent": "node apps/agent/src/index.js",
+    "build:agent-zip": "tsx scripts/build-agent-zip.ts",
     "build": "npm run build:web"
   },
   "devDependencies": {

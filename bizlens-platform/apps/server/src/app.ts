@@ -5,6 +5,7 @@ import {
   analyseManual, baseFromOwner, buildHome, explainManual, explainTally, currentValue, goalProgress, GOAL_TYPES, manualHome, type GoalDef, toLegacyCls, type CostTag, baseFromReport, benchmark, BENCH_METRICS, budgetVsActual, planGoal, simulate, stressTest, traceFigure, traceItem, traceLedger, traceVoucher,
   type Decision, type FigureKey, type Metrics, DEFAULT_THRESHOLDS
 } from '@bizlens/engine';
+import { buildZip } from './zip.ts';
 import type { Db } from './db.ts';
 import { hashPassword, hashToken, newAgentToken, newPairingCode, signToken, verifyPassword, verifyToken, type TokenUser } from './auth.ts';
 import { forget, getAnalysis, getCompany, loadBudgets, loadManualPeriods, loadOverrides, refreshSnapshots, storeManualSnapshots, type CompanyRow } from './repo.ts';
@@ -598,6 +599,22 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     const after = status === 'done' && a.metric_key ? await latestMetric(c.id, a.metric_key) : null;
     await db.query('UPDATE actions SET status=$1, metric_after=$2, done_at=CASE WHEN $1=\'open\' THEN NULL ELSE now() END WHERE id=$3', [status, after, a.id]);
     return { ok: true };
+  });
+
+  /* ── agent download (signed-in users) ── */
+  const agentDir = path.resolve(process.cwd(), 'dist/agent');
+  const zipCache = new Map<string, Buffer>();
+  const walk = (dir: string, base = ''): { name: string; data: Buffer }[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
+    d.isDirectory() ? walk(path.join(dir, d.name), `${base}${d.name}/`) : [{ name: `${base}${d.name}`, data: fs.readFileSync(path.join(dir, d.name)) }]);
+  app.get('/agent/bizlens-agent.zip', { preHandler: authUser }, async (req, reply) => {
+    if (!fs.existsSync(agentDir)) throw fail(404, 'Run npm run build:agent-zip on the server first.');
+    const serverUrl = (process.env.PUBLIC_URL || `${req.protocol}://${req.headers.host}`).replace(/\/+$/, '');
+    let zip = zipCache.get(serverUrl);
+    if (!zip) {
+      zip = buildZip([...walk(agentDir), { name: 'defaults.json', data: Buffer.from(JSON.stringify({ serverUrl }, null, 2)) }]);
+      zipCache.set(serverUrl, zip);
+    }
+    return reply.header('content-disposition', 'attachment; filename="bizlens-agent.zip"').type('application/zip').send(zip);
   });
 
   /* ── web app (built by Vite) ── */

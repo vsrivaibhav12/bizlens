@@ -37,10 +37,10 @@ Put the server behind HTTPS (a reverse proxy such as Caddy or nginx) before expo
 
 ## Connect a Tally company
 
-1. Add the company in BizLens (source: TallyPrime) and open **Data & trust → Create a connection key**.
-2. On the PC running TallyPrime: enable the XML/ODBC server (port 9000) and open the company.
-3. In `apps/agent`, copy `settings.example.json` to `settings.json`, paste the key, server URL and the exact Tally company name.
-4. Run `start.bat` (Node 22+). It syncs immediately and then on a schedule; **Sync now** in BizLens requests an immediate refresh. Status page: http://127.0.0.1:4318.
+1. Add the company in BizLens (source: TallyPrime). On the server, run `npm run build:agent-zip` once.
+2. On the PC running TallyPrime: enable the XML server (port 9000) and open your companies.
+3. In BizLens, open **Data & trust → Connect Tally**, download the agent and unzip it on that PC. Open `BizLens Agent.cmd`; a setup page opens in your browser.
+4. In BizLens choose **Create pairing code**, type the code into the setup page next to the company, and press Connect. Repeat for each company. It syncs at once and then on a schedule; **Sync now** in BizLens requests a refresh. Status page: http://127.0.0.1:4318.
 
 The agent only reads from Tally, stores nothing locally, and talks only to your BizLens server and Tally.
 

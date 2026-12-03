@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { TabProps } from '../pages/Workspace';
-import { api } from '../api';
+import { api, getToken } from '../api';
 import { ago, dateLabel, inr, inrFull } from '../fmt';
 import { Empty2, Fig, How, Page, Panel, Strip, Tag } from '../kit';
 import { Notice } from '../ui';
@@ -18,11 +18,21 @@ const GLOSSARY: [string, string][] = [
 ];
 
 export function DataTrust({ a, c, staff: _staff, reload }: TabProps) {
-  const [token, setToken] = useState(''), [err, setErr] = useState(''), [asked, setAsked] = useState(false);
+  const [token, setToken] = useState(''), [err, setErr] = useState(''), [asked, setAsked] = useState(false), [pair, setPair] = useState<{ code: string; expiresAt: string } | null>(null);
   const tally = c.source === 'tally';
   const rec = a && !a.empty ? a.reconcile : null;
   const o = a && !a.empty ? a.owner : null;
   const gen = async () => { setErr(''); try { setToken((await api(`/api/companies/${c.id}/agent-token`, { body: { label: 'Office PC' } })).token); } catch (e: any) { setErr(e.message); } };
+  const makeCode = async () => { setErr(''); try { setPair(await api(`/api/companies/${c.id}/pairing-code`, { body: {} })); } catch (e: any) { setErr(e.message); } };
+  const download = async () => {
+    setErr('');
+    try {
+      const res = await fetch('/agent/bizlens-agent.zip', { headers: { authorization: `Bearer ${getToken()}` } });
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `Download failed (${res.status})`);
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement('a'); a.href = url; a.download = 'bizlens-agent.zip'; a.click(); URL.revokeObjectURL(url);
+    } catch (e: any) { setErr(e.message); }
+  };
   const syncNow = async () => { await api(`/api/companies/${c.id}/sync-request`, { body: {} }); setAsked(true); reload(); };
   const alive = c.agentLastSeen && Date.now() - Date.parse(c.agentLastSeen) < 5 * 60 * 1000;
   const last = c.syncs?.[0], lastOk = c.syncs?.find((s: any) => s.status === 'ok');
@@ -52,16 +62,21 @@ export function DataTrust({ a, c, staff: _staff, reload }: TabProps) {
       </tbody></table></div> : <Empty2 title="Nothing read yet">Connect the agent below to read your books.</Empty2>}
       <p className="sub" style={{ padding: '0 18px 14px' }}>Each read is held back until it is complete and checked against Tally's own counts. If anything is missing it is rejected, and you keep seeing the last complete read.</p>
     </Panel>}
-    {tally && <Panel title="Connect this company's Tally">
+    {tally && <Panel title="Connect Tally">
       <ol className="stack8" style={{ paddingLeft: 20, margin: 0 }}>
-        <li>On the PC where TallyPrime runs, enable the XML server (F1, Settings, Connectivity, port 9000) and open the company.</li>
-        <li>Place the BizLens agent (the <code>apps/agent</code> folder, Node.js 22 or later) on that PC and copy <code>settings.example.json</code> to <code>settings.json</code>.</li>
-        <li><button className="btn" onClick={gen}>Create a connection key</button> and paste it into <code>settings.json</code>. It is shown once.</li>
-        <li>Run <code>start.bat</code>. It reads now and every few hours after that.</li>
+        <li>In TallyPrime on the office PC, turn on the XML server (F1, Settings, Connectivity, port 9000) and open your companies.</li>
+        <li><button className="btn" onClick={download}>Download the agent</button> and unzip it on that PC. No install and no admin rights.</li>
+        <li>Open <b>BizLens Agent.cmd</b>. A setup page opens in your browser.</li>
+        <li><button className="btn" onClick={makeCode}>Create pairing code</button> and type it into the setup page next to this company.</li>
       </ol>
       {err && <div style={{ marginTop: 10 }}><Notice tone="bad">{err}</Notice></div>}
-      {token && <pre className="keybox">{JSON.stringify({ serverUrl: server, agentToken: token, tallyUrl: 'http://127.0.0.1:9000', tallyCompany: c.tally_company || c.name }, null, 2)}</pre>}
-      <p className="sub">The agent only reads from Tally and never writes to it. It is a script you start yourself for now: there is no signed installer, Windows service or automatic update yet.</p>
+      {pair && <div className="pair"><div className="pair-code">{pair.code}</div><div className="sub">Use it within 15 minutes, until {new Date(pair.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. It works once.</div></div>}
+      <p className="sub">The agent only reads from Tally and never writes to it. One agent can connect several companies: create a code in each BizLens company.</p>
+      <How title="Advanced: connect with a key instead">
+        <p className="sub">For servers and scripts. Put the key in <code>settings.json</code>. It is shown once.</p>
+        <button className="btn" onClick={gen}>Create a connection key</button>
+        {token && <pre className="keybox">{JSON.stringify({ serverUrl: server, agentToken: token, tallyUrl: 'http://127.0.0.1:9000', tallyCompany: c.tally_company || c.name }, null, 2)}</pre>}
+      </How>
     </Panel>}
     <Panel title="What the words mean"><How title="Show definitions"><dl className="gloss">{GLOSSARY.map(([k, d]) => <div key={k}><dt>{k}</dt><dd>{d}</dd></div>)}</dl></How></Panel>
   </Page>;

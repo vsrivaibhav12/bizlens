@@ -28,7 +28,7 @@ const STARTUP = path.join(process.env.APPDATA || '', 'Microsoft', 'Windows', 'St
 const startAutostart = (on) => {
   if (on) fs.writeFileSync(STARTUP, `@echo off
 
-start "" /min "${path.join(ROOT, '..', 'BizLens Agent.cmd')}"
+start "" /min "${path.join(ROOT, 'BizLens Agent.cmd')}"
 
 `);
   else fs.rmSync(STARTUP, { force: true });

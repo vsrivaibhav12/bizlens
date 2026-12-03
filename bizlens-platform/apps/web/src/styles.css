@@ -335,3 +335,5 @@ h1, h2, h3, .fig-v, .pg-t, .brand { font-family: var(--display); }
 @media (max-width: 720px) { .strip.lead-first { grid-template-columns: 1fr; } .acts li { flex-direction: column; gap: 4px; } }
 
 .goal-line { display: grid; gap: 8px; margin-top: 12px; font-size: 13px; }
+
+.pair { margin: 14px 0; } .pair-code { font: 600 40px/1.1 ui-monospace, Consolas, monospace; letter-spacing: .18em; }
