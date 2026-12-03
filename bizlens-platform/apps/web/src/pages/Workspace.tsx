@@ -79,7 +79,7 @@ export function Workspace({ id, tab, me }: { id: number; tab: string; me: any })
         </div>}
         {co.data?.source === 'tally' && staff && <button className="btn" disabled={busy || co.data.sync_requested} onClick={syncNow}>{co.data.sync_requested ? 'Sync requested…' : 'Sync now'}</button>}
         {hasData && <button className="btn" onClick={() => setPresenting(true)}>Present</button>}
-        {hasData && <button className="btn" onClick={() => window.print()}>Print / PDF</button>}
+        {hasData && <a className="btn" href={`#/c/${id}/report${range.from || range.to ? `?${new URLSearchParams(range as any)}` : ''}`}>Report / PDF</a>}
       </div>
       {hasData && an.data.reconcile?.status === 'differences' && <div style={{ marginBottom: 14 }}><Notice tone="bad">Some ledger balances rebuilt from vouchers do not match Tally. Treat figures with care until this is resolved — see <a href={`#/c/${id}/data`}>Data &amp; trust</a>.</Notice></div>}
       {body()}

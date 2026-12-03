@@ -2,18 +2,18 @@ import { useEffect, useRef } from 'react';
 import * as echarts from 'echarts/core';
 import { BarChart, LineChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, MarkAreaComponent } from 'echarts/components';
-import { CanvasRenderer } from 'echarts/renderers';
-echarts.use([BarChart, LineChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, MarkAreaComponent, CanvasRenderer]);
+import { CanvasRenderer, SVGRenderer } from 'echarts/renderers';
+echarts.use([BarChart, LineChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, MarkAreaComponent, CanvasRenderer, SVGRenderer]);
 
 export const COLORS = { teal: '#0e6b63', teal2: '#5fb3aa', navy: '#25405f', amber: '#c98a1b', red: '#b3261e', green: '#1b7f4b', grey: '#98a1b0', blue: '#2d5fa8' };
 const axisText = { color: '#667082', fontSize: 12 };
 
-export function Chart({ option, height = 280 }: { option: any; height?: number }) {
+export function Chart({ option, height = 280, svg = false, width }: { option: any; height?: number; svg?: boolean; width?: number }) {
   const el = useRef<HTMLDivElement>(null);
   const inst = useRef<echarts.ECharts | null>(null);
   useEffect(() => {
     if (!el.current) return;
-    inst.current = echarts.init(el.current);
+    inst.current = echarts.init(el.current, undefined, { renderer: svg ? 'svg' : 'canvas' });
     const onResize = () => inst.current?.resize();
     window.addEventListener('resize', onResize);
     const ro = new ResizeObserver(onResize); ro.observe(el.current);
@@ -28,7 +28,7 @@ export function Chart({ option, height = 280 }: { option: any; height?: number }
       ...option
     }, true);
   }, [option]);
-  return <div ref={el} style={{ height, width: '100%' }} role="img" />;
+  return <div ref={el} style={{ height, width: width ?? '100%' }} role="img" />;
 }
 
 export function short(v: number) {

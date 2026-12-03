@@ -6,6 +6,7 @@ import { Login } from './pages/Login';
 import { Companies } from './pages/Companies';
 import { Team } from './pages/Team';
 import { Workspace } from './pages/Workspace';
+import { Report } from './pages/Report';
 
 const useHash = () => {
   const [h, set] = useState(window.location.hash || '#/');
@@ -28,6 +29,8 @@ export function App() {
   if (state === 'boot') return <Spinner />;
   if (state === 'out') return <Login onDone={(user) => { api('/api/me').then((m) => { setMe(m); setState('in'); window.location.hash = '#/'; }); void user; }} />;
 
+  const rp = /^#\/c\/(\d+)\/report(?:\?(.*))?$/.exec(hash);
+  if (rp) return <Report key={hash} id={Number(rp[1])} query={new URLSearchParams(rp[2] ?? '')} me={me} />;
   const m = /^#\/c\/(\d+)(?:\/([\w-]+))?/.exec(hash);
   if (m) return <Workspace key={m[1]} id={Number(m[1])} tab={m[2] || 'overview'} me={me} />;
   return <Shell nav={null} me={me}>{hash === '#/team' && me.role === 'admin' ? <Team /> : <Companies me={me} />}</Shell>;
