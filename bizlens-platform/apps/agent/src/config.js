@@ -12,6 +12,11 @@ function readFile() {
   try { return JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')); } catch { return {}; }
 }
 
+/** defaults.json sits next to the agent when it came from the BizLens download; it only pre-fills the server address. */
+function readDefaults() {
+  try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'defaults.json'), 'utf8')); } catch { return {}; }
+}
+
 /** Live settings object: TallyClient and the fetcher read from it when they are constructed. */
 export const config = {};
 
@@ -25,7 +30,7 @@ export function configure(over = {}) {
   const companies = listed.length ? listed.map((c) => ({ tallyCompany: String(c.tallyCompany ?? ''), agentToken: String(c.agentToken) }))
     : agentToken ? [{ tallyCompany, agentToken }] : [];
   Object.assign(config, {
-    serverUrl: String(e.BIZLENS_SERVER || f.serverUrl || '').replace(/\/+$/, ''),
+    serverUrl: String(e.BIZLENS_SERVER || f.serverUrl || readDefaults().serverUrl || '').replace(/\/+$/, ''),
     companies,
     agentToken,
     tallyUrl: String(e.TALLY_URL || f.tallyUrl || 'http://127.0.0.1:9000').replace(/\/+$/, ''),
