@@ -1,7 +1,8 @@
 import type { Bundle } from './analyse.ts';
 import type { BooksIndex } from './books.ts';
 import { DEFAULT_THRESHOLDS, type Thresholds } from './classic.ts';
-import { buildHome, whatChanged } from './home.ts';
+import { buildHome, manualHome, whatChanged } from './home.ts';
+import type { ManualBundle } from './manual.ts';
 import { fmtInr, fmtPct } from './util.ts';
 
 /**
@@ -219,4 +220,25 @@ export function explainTally(ix: BooksIndex, b: Bundle, _thr: Thresholds = DEFAU
     home: home(ix, b), costs: costs(ix, b),
     customers: customers(b), products: products(b), cash: cash(b), decisions: decisions(b)
   };
+}
+
+/** Manual-entry companies have no ledgers, customers or items, so only home and what-if are explained. */
+export function explainManual(m: ManualBundle): Partial<Record<PageKey, PageStory>> {
+  const h = manualHome(m);
+  if (!h || !m.report) return {};
+  const g = h.glance, lost = g.profitPerMonth < 0;
+  const f = [{ key: 'salesPerMonth', value: g.salesPerMonth }, { key: 'profitPerMonth', value: g.profitPerMonth }];
+  const answer = lost
+    ? line(`In ${h.periodLabel} you sold ${fmtInr(g.salesPerMonth)} a month and lost ${fmtInr(-g.profitPerMonth)} a month.`, f, 'bad')
+    : line(`In ${h.periodLabel} you sold ${fmtInr(g.salesPerMonth)} a month and kept ${fmtInr(g.profitPerMonth)} a month as profit.`, f, 'good');
+  const meaning = h.changed.map((c) => line(c.text, [], c.tone === 'up' ? 'good' : c.tone === 'down' ? 'warn' : undefined));
+  if (g.breakEvenSales != null) meaning.push(line(`You need about ${fmtInr(g.breakEvenSales)} of sales a month to cover all costs.`, [{ key: 'breakEvenSales', value: g.breakEvenSales }]));
+  const actions = h.attention.map((a) => action(a.action ? `${a.title}. ${a.action}` : a.title, a.impact, a.detail, a.area === 'costs' ? 'decisions' : undefined));
+  const caveats = [tidy(m.note)];
+  const decisions: PageStory = {
+    key: 'decisions', question: QUESTIONS.decisions, caveats: ['Tax is not modelled in what-if changes.'], actions: [],
+    answer: g.breakEvenSales != null ? line(`Sales need to reach ${fmtInr(g.breakEvenSales)} a month to cover all costs. Test a change below to see what it does to profit.`, [{ key: 'breakEvenSales', value: g.breakEvenSales }]) : line('Test a change below to see what it does to profit.'),
+    meaning: [line(`A 1% rise in prices, with the same sales, adds about ${fmtInr(g.salesPerMonth * 0.01)} a month.`, [{ key: 'onePercentPrice', value: g.salesPerMonth * 0.01 }])]
+  };
+  return { home: { key: 'home', question: QUESTIONS.home, answer, meaning, actions, caveats }, decisions };
 }

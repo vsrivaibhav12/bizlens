@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyseTally, buildHome, explainTally, figureValue, fmtInr, type PageKey, type PageStory } from '../src/index.ts';
+import { analyseManual, analyseTally, buildHome, explainManual, explainTally, figureValue, fmtInr, type PageKey, type PageStory } from '../src/index.ts';
 import { makeBooks } from './fixtures.ts';
 
 const books = makeBooks({ months: 14 });
@@ -146,5 +146,26 @@ describe('story: decisions', () => {
     expect(sens.length).toBeGreaterThan(0);
     expect(story.decisions.actions.length).toBe(sens.length);
     sens.forEach((x, i) => expect(story.decisions.actions[i].text).toContain(x.ledger));
+  });
+});
+
+describe('story: manual companies', () => {
+  const period = (k: number) => ({ periodEnd: `2026-0${k + 1}-28`, label: `M${k + 1}`, months: 1, inputs: { R: 100000 + k * 5000, VC: 60000, FC: 25000, PUR: 50000, INT: 0, BS_CASH: 40000, BS_INV: 5000, BS_AR: 8000, BS_AP: 6000, BS_EQ: 40000 } });
+  const m = analyseManual('Typed Co', [0, 1, 2, 3].map(period));
+  it('covers only home and what-if', () => {
+    const s = explainManual(m);
+    expect(Object.keys(s).sort()).toEqual(['decisions', 'home']);
+    expect(s.home!.question).toBe('How am I doing?');
+  });
+  it('quotes the same numbers as the saved period', () => {
+    const r = m.report!.monthly;
+    const s = explainManual(m).home!;
+    expect(s.answer.text).toContain(fmtInr(r.Rm));
+    expect(s.answer.figures.find((f) => f.key === 'salesPerMonth')!.value).toBeCloseTo(r.Rm, 6);
+    expect(s.answer.figures.find((f) => f.key === 'profitPerMonth')!.value).toBeCloseTo(r.Rm - r.VCm - r.FCm, 6);
+    expect(allText(s)).not.toContain('—');
+  });
+  it('returns nothing when there is no period yet', () => {
+    expect(explainManual(analyseManual('Empty', []))).toEqual({});
   });
 });
