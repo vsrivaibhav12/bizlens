@@ -12,10 +12,13 @@ export type PageKey = 'home' | 'costs' | 'customers' | 'products' | 'cash' | 'de
 export interface StoryLine { text: string; figures: { key: string; value: number }[]; tone?: 'good' | 'warn' | 'bad' }
 export interface StoryAction { text: string; impactPerYear: number | null; page?: PageKey; basis: string }
 export interface Slice { label: string; value: number; kind: 'variable' | 'fixed' | 'tax' | 'profit' | 'other' }
+export interface CashLine { weeks: { week: number; closing: number }[]; minWeek: number; minCash: number }
 export interface PageStory {
   key: PageKey; question: string; answer: StoryLine; meaning: StoryLine[]; actions: StoryAction[]; caveats: string[];
   /** page-specific chart data; absent means no chart */
   pie?: { title: string; slices: Slice[] };
+  /** the cash page only: 13 week-end balances */
+  cash?: CashLine;
 }
 
 export const QUESTIONS: Record<PageKey, string> = {
@@ -40,6 +43,20 @@ export function figureValue(key: string, b: Bundle): number | null {
     case 'otherIncomePer100': return o.per100.otherIncome;
     case 'breakEvenSales': return o.breakEven.salesPerMonth;
     case 'marginOfSafety': return o.breakEven.marginOfSafety;
+    case 'topCustomerShare': return b.customers.rows[0]?.shareOfSales ?? null;
+    case 'totalOutstanding': return b.customers.totalOutstanding;
+    case 'totalOverdue': return b.customers.totalOverdue;
+    case 'deadValue': return b.stock.deadValue;
+    case 'deadShare': return b.stock.deadShare;
+    case 'excessValue': return b.stock.excessValue;
+    case 'minCash': return b.cash13.minCash;
+    case 'minWeek': return b.cash13.minWeek;
+    case 'conservativeMinCash': return b.cash13.conservative?.minCash ?? null;
+    case 'collectionsAtRisk': return b.cash13.collectionsAtRisk;
+    case 'headroom': return b.bank.drawingPower.headroom;
+    case 'loanCover': return b.loan.value;
+    case 'tenPercentSales': return o.perMonth.contribution * 0.1;
+    case 'onePercentPrice': return o.perMonth.sales * 0.01;
     default: return null;
   }
 }
@@ -52,10 +69,6 @@ const byImpact = (a: StoryAction[]) => [...a].sort((p, q) => (q.impactPerYear ??
 const fig = (key: string, b: Bundle) => ({ key, value: figureValue(key, b)! });
 
 const AREA_PAGE: Record<string, PageKey> = { costs: 'costs', customers: 'customers', products: 'products', stock: 'products', cash: 'cash', debt: 'cash' };
-
-function placeholder(key: PageKey): PageStory {
-  return { key, question: QUESTIONS[key], answer: line('Not ready.'), meaning: [], actions: [], caveats: [] };
-}
 
 function home(ix: BooksIndex, b: Bundle): PageStory {
   const o = b.owner, h = buildHome(ix, b);
@@ -105,9 +118,105 @@ function costs(ix: BooksIndex, b: Bundle): PageStory {
   return { ...base, answer, meaning, actions: byImpact(actions).slice(0, 6), pie };
 }
 
+
+const AGE_LABEL: Record<string, string> = { '0-90': 'Sold in the last 90 days', '91-180': 'Sold 91 to 180 days ago', '181-365': 'Sold 181 to 365 days ago', '365+': 'Sold over a year ago', 'no sale in period': 'No sale in the period' };
+
+function customers(b: Bundle): PageStory {
+  const c = b.customers, rows = c.rows;
+  const base = { key: 'customers' as const, question: QUESTIONS.customers, caveats: c.note ? [tidy(c.note)] : [] };
+  if (!rows.length || c.totalSales <= 0) return { ...base, answer: line('No customer sales were found in this period.'), meaning: [], actions: [] };
+  const top = rows[0];
+  const answer = line(`${top.name}, your biggest customer, is ${fmtPct(top.shareOfSales, 0)} of sales. Customers owe you ${fmtInr(c.totalOutstanding)}, and ${fmtInr(c.totalOverdue)} of that is past its credit period.`,
+    [fig('topCustomerShare', b), fig('totalOutstanding', b), fig('totalOverdue', b)], c.concentration.top1 > 0.5 || (c.totalOutstanding > 0 && c.totalOverdue / c.totalOutstanding > 0.35) ? 'warn' : undefined);
+
+  const first5 = rows.slice(0, 5);
+  const rest = Math.max(0, 100 - first5.reduce((t, r) => t + r.shareOfSales * 100, 0));
+  const slices: Slice[] = [...first5.map((r) => ({ label: r.name, value: r.shareOfSales * 100, kind: 'other' as const })), ...(rest > 0.05 ? [{ label: 'Everyone else', value: rest, kind: 'other' as const }] : [])];
+
+  const meaning: StoryLine[] = [];
+  meaning.push(line(`Your top 3 customers are ${fmtPct(c.concentration.top3, 0)} of sales.`, [], c.concentration.top3 > 0.7 ? 'warn' : undefined));
+  const late = rows.filter((r) => r.avgDaysToPay != null && r.avgDaysToPay > r.creditPeriod + 5 && r.outstanding > 0).sort((x, y) => y.outstanding - x.outstanding).slice(0, 2);
+  for (const r of late) meaning.push(line(`${r.name} takes ${Math.round(r.avgDaysToPay!)} days to pay against ${r.creditPeriod} allowed.`, [], 'warn'));
+  const losing = rows.filter((r) => r.netContribution < 0).slice(0, 2);
+  for (const r of losing) meaning.push(line(`After the cost of waiting for payment, ${r.name} loses you ${fmtInr(-r.netContribution)}.`, [], 'bad'));
+
+  const actions: StoryAction[] = [];
+  for (const r of [...rows].filter((x) => x.overdue > 0).sort((x, y) => y.overdue - x.overdue).slice(0, 3)) {
+    const tail = r.risk === 'high' ? `Hold further credit until it is cleared. An indicative limit is ${fmtInr(r.suggestedCreditLimit)}.` : 'Consider tighter payment terms.';
+    actions.push({ text: tidy(`${r.name} is ${fmtInr(r.overdue)} past due. ${tail}`), impactPerYear: r.creditCost > 0 ? r.creditCost : null, basis: 'Yearly cost of the money tied up waiting for payment', page: 'customers' });
+  }
+  for (const f of c.findings) if ((f.id === 'cust-conc' || f.id === 'cust-overdue') && f.severity !== 'positive') actions.push(action(f.action ? `${f.title}. ${f.action}` : f.title, f.impact, f.detail, 'customers'));
+  return { ...base, answer, meaning, actions: byImpact(actions), pie: { title: 'Share of sales', slices } };
+}
+
+function products(b: Bundle): PageStory {
+  const pr = b.products, st = b.stock;
+  const base = { key: 'products' as const, question: QUESTIONS.products, caveats: [] as string[] };
+  if (!pr.available && !st.available) return { ...base, answer: line('Your books have no item quantities or stock items, so sales and stock cannot be shown by item.'), meaning: [], actions: [] };
+
+  const meaning: StoryLine[] = [];
+  const rated = pr.rows.filter((r) => r.marginPct != null && r.revenue > 0).sort((x, y) => y.marginPct! - x.marginPct!);
+  let answer: StoryLine;
+  if (pr.available && rated.length >= 2) {
+    const best = rated[0], worst = rated[rated.length - 1];
+    answer = line(`${best.item} earns your best margin at ${fmtPct(best.marginPct!, 0)}. ${worst.item} earns your lowest at ${fmtPct(worst.marginPct!, 0)}.`);
+  } else if (pr.available && pr.rows.length) answer = line(`${pr.rows[0].item} is ${fmtPct(pr.rows[0].share, 0)} of item sales.`);
+  else answer = line(`Stock is worth ${fmtInr(st.totalValue)}, and ${fmtInr(st.deadValue)} of it has not sold in 180 days.`, [{ key: 'deadValue', value: st.deadValue }]);
+  if (pr.available) for (const r of pr.rows.filter((x) => x.priceTrend != null && Math.abs(x.priceTrend) >= 0.05).slice(0, 2)) meaning.push(line(`The average selling price of ${r.item} is ${r.priceTrend! > 0 ? 'up' : 'down'} ${Math.round(Math.abs(r.priceTrend!) * 100)}% over the period.`));
+
+  const actions: StoryAction[] = [];
+  let pie: PageStory['pie'];
+  if (st.available) {
+    meaning.push(line(`${fmtInr(st.deadValue)} of stock (${fmtPct(st.deadShare, 0)}) has not sold in 180 days.`, [fig('deadValue', b), fig('deadShare', b)], st.deadShare > 0.2 ? 'warn' : undefined));
+    if (st.excessValue > 0) meaning.push(line(`${fmtInr(st.excessValue)} of stock is more than 90 days of cover on items that still sell.`, [fig('excessValue', b)]));
+    pie = { title: 'Stock by days since last sale', slices: (Object.entries(st.buckets) as [string, number][]).filter(([, v]) => v > 0).map(([k, v]) => ({ label: AGE_LABEL[k] ?? k, value: v, kind: 'other' as const })) };
+    if (st.notMovingValue > 0) actions.push(action(`Sell down or return stock that has not moved, worth ${fmtInr(st.notMovingValue)}.`, null, 'Cash released, not a yearly saving', 'products'));
+  }
+  for (const f of [...pr.findings, ...st.findings]) if (f.severity !== 'positive' && f.area !== 'data') actions.push(action(f.action ? `${f.title}. ${f.action}` : f.title, f.impact, f.detail, 'products'));
+  return { ...base, answer, meaning, actions: byImpact(actions).slice(0, 6), ...(pie ? { pie } : {}) };
+}
+
+function cash(b: Bundle): PageStory {
+  const c = b.cash13;
+  const base = { key: 'cash' as const, question: QUESTIONS.cash };
+  const caveats = c.assumptions.slice(0, 3).map(tidy);
+  if (!c.weeks.length) return { ...base, answer: line('The 13-week cash outlook needs more history before it can be shown.'), meaning: [], actions: [], caveats };
+  const short = c.firstShortfallWeek != null;
+  const answer = short
+    ? line(`Cash runs short in week ${c.firstShortfallWeek}. It is lowest at ${fmtInr(c.minCash)} in week ${c.minWeek}.`, [fig('minCash', b), fig('minWeek', b)], 'bad')
+    : line(`Cash stays above ${fmtInr(c.minCash)} for the next ${c.weeks.length} weeks. The lowest point is in week ${c.minWeek}.`, [fig('minCash', b), fig('minWeek', b)], 'good');
+  const meaning: StoryLine[] = [];
+  if (c.conservative) meaning.push(line(`If customers pay slower, the lowest point falls to ${fmtInr(c.conservative.minCash)} in week ${c.conservative.minWeek}.`, [fig('conservativeMinCash', b)], c.conservative.minCash < 0 ? 'bad' : undefined));
+  if (c.collectionsAtRisk > 0) meaning.push(line(`${fmtInr(c.collectionsAtRisk)} of expected collections may arrive late.`, [fig('collectionsAtRisk', b)], 'warn'));
+  const dp = b.bank.drawingPower;
+  if (dp.headroom != null) meaning.push(line(`Your bank limit leaves ${fmtInr(dp.headroom)} unused.`, [fig('headroom', b)]));
+  if (b.loan.value != null) meaning.push(line(`Earnings cover loan payments ${b.loan.value.toFixed(2)} times.`, [fig('loanCover', b)], b.loan.value < 1.25 ? 'warn' : 'good'));
+
+  const lowest = Math.min(c.minCash, c.conservative?.minCash ?? c.minCash);
+  const actions: StoryAction[] = [];
+  if (lowest < 0) actions.push(action(`Arrange about ${fmtInr(-lowest)} of funding before week ${c.firstShortfallWeek ?? c.minWeek}.`, null, 'Largest shortfall in the 13-week outlook', 'cash'));
+  if (b.loan.value != null && b.loan.value < 1.25) actions.push(action('Loan cover is below the 1.25 times lenders usually want. Bring debt down or lift profit before borrowing more.', null, 'Earnings divided by interest and loan repayments', 'cash'));
+  for (const f of c.findings) if (f.severity !== 'positive' && f.area !== 'data') actions.push(action(f.action ? `${f.title}. ${f.action}` : f.title, f.impact, f.detail, 'cash'));
+  return { ...base, answer, meaning, actions: byImpact(actions).slice(0, 6), caveats, cash: { weeks: c.weeks.map((w) => ({ week: w.week, closing: w.closing })), minWeek: c.minWeek, minCash: c.minCash } };
+}
+
+function decisions(b: Bundle): PageStory {
+  const o = b.owner, be = o.breakEven;
+  const base = { key: 'decisions' as const, question: QUESTIONS.decisions, caveats: ['Tax is not modelled in what-if changes.'] };
+  const answer = be.salesPerMonth != null
+    ? line(`Sales need to reach ${fmtInr(be.salesPerMonth)} a month to cover all costs. Test a change below to see what it does to profit and cash.`, [fig('breakEvenSales', b)])
+    : line('Sales leave nothing after the costs that move with them. Test a change below to see what it does to profit and cash.');
+  const meaning = [
+    line(`A 10% rise in sales adds about ${fmtInr(o.perMonth.contribution * 0.1)} a month before fixed costs change.`, [fig('tenPercentSales', b)]),
+    line(`A 1% rise in prices, with the same sales, adds about ${fmtInr(o.perMonth.sales * 0.01)} a month.`, [fig('onePercentPrice', b)])
+  ];
+  const actions = be.sensitivity.slice(0, 3).map((x) => action(`Confirm whether ${x.ledger} (${fmtInr(Math.abs(x.amount))}) is fixed or moves with sales.${x.delta != null ? ` Break-even changes by ${fmtInr(Math.abs(x.delta))} a month if it is the other way.` : ''}`, null, 'Break-even if this cost were classed the other way', 'costs'));
+  return { ...base, answer, meaning, actions };
+}
+
 export function explainTally(ix: BooksIndex, b: Bundle, _thr: Thresholds = DEFAULT_THRESHOLDS): Record<PageKey, PageStory> {
   return {
     home: home(ix, b), costs: costs(ix, b),
-    customers: placeholder('customers'), products: placeholder('products'), cash: placeholder('cash'), decisions: placeholder('decisions')
+    customers: customers(b), products: products(b), cash: cash(b), decisions: decisions(b)
   };
 }

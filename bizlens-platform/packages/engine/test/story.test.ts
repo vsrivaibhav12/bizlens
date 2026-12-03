@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyseTally, buildHome, explainTally, figureValue, type PageKey, type PageStory } from '../src/index.ts';
+import { analyseTally, buildHome, explainTally, figureValue, fmtInr, type PageKey, type PageStory } from '../src/index.ts';
 import { makeBooks } from './fixtures.ts';
 
 const books = makeBooks({ months: 14 });
@@ -66,5 +66,85 @@ describe('story: costs', () => {
   it('names the largest fixed cost', () => {
     const top = [...bundle.owner.lines].filter((l) => l.fixed > 0).sort((p, q) => q.fixed - p.fixed)[0];
     expect(story.costs.meaning.map((l) => l.text).join(' ')).toContain(top.ledger);
+  });
+});
+
+describe('story: customers', () => {
+  it('pie shows the top 5 customers plus everyone else, adding to 100', () => {
+    const p = story.customers.pie!;
+    expect(p.title).toBe('Share of sales');
+    expect(p.slices.length).toBeLessThanOrEqual(6);
+    expect(p.slices.reduce((t, x) => t + x.value, 0)).toBeCloseTo(100, 6);
+    expect(p.slices[0].label).toBe(bundle.customers.rows[0].name);
+    expect(p.slices[0].value).toBeCloseTo(bundle.customers.rows[0].shareOfSales * 100, 6);
+  });
+  it('overdue customers become actions priced at their credit cost, without collections wording', () => {
+    const od = [...bundle.customers.rows].filter((r) => r.overdue > 0).sort((a, b) => b.overdue - a.overdue).slice(0, 3);
+    expect(od.length).toBeGreaterThan(0);
+    for (const r of od) {
+      const a = story.customers.actions.find((x) => x.text.includes(r.name));
+      expect(a, r.name).toBeDefined();
+      expect(a!.impactPerYear).toBe(r.creditCost > 0 ? r.creditCost : null);
+    }
+    expect(story.customers.actions.map((a) => a.text).join(' ')).not.toMatch(/chase|remind|\bcall\b|follow up/i);
+  });
+  it('quotes the largest customer share and money owed', () => {
+    expect(story.customers.answer.figures.map((f) => f.key)).toEqual(['topCustomerShare', 'totalOutstanding', 'totalOverdue']);
+  });
+});
+
+describe('story: products and stock', () => {
+  it('stock pie is the non-zero ageing buckets', () => {
+    const p = story.products.pie!;
+    expect(p.title).toBe('Stock by days since last sale');
+    const nz = Object.values(bundle.stock.buckets).filter((v) => v > 0);
+    expect(p.slices.map((s) => s.value).sort()).toEqual([...nz].sort());
+  });
+  it('says so plainly when the books have no item data', () => {
+    const bare = makeBooks({ months: 14 });
+    for (const v of bare.vouchers) v.inventory = [];
+    bare.stock = [];
+    const r = analyseTally(bare);
+    const s = explainTally(r.ix, r.bundle).products;
+    expect(r.bundle.products.available).toBe(false);
+    expect(r.bundle.stock.available).toBe(false);
+    expect(s.answer.text).toMatch(/no item/i);
+    expect(s.pie).toBeUndefined();
+  });
+  it('names the best and worst margin items', () => {
+    const rows = bundle.products.rows.filter((r) => r.marginPct != null);
+    const best = [...rows].sort((a, b) => b.marginPct! - a.marginPct!)[0];
+    expect(story.products.answer.text).toContain((rows.length >= 2 ? best : bundle.products.rows[0]).item);
+    if (rows.length >= 2) expect(story.products.answer.text).toContain(`${Math.round(best.marginPct! * 100)}%`);
+  });
+});
+
+describe('story: cash', () => {
+  it('line chart data matches the 13-week forecast', () => {
+    const c = story.cash.cash!;
+    expect(c.weeks.length).toBe(bundle.cash13.weeks.length);
+    expect(c.minCash).toBe(bundle.cash13.minCash);
+    expect(story.cash.answer.text).toContain(`week ${bundle.cash13.minWeek}`);
+  });
+  it('asks for more history instead of drawing an empty chart', () => {
+    const s = explainTally(ix, { ...bundle, cash13: { ...bundle.cash13, weeks: [] } }).cash;
+    expect(s.cash).toBeUndefined();
+    expect(s.answer.text).toMatch(/more history/i);
+  });
+  it('states a funding gap when cash goes negative', () => {
+    const w = bundle.cash13.weeks.map((x, i) => (i === 3 ? { ...x, closing: -50000 } : x));
+    const s = explainTally(ix, { ...bundle, cash13: { ...bundle.cash13, weeks: w, minCash: -50000, minWeek: 4, firstShortfallWeek: 4 } }).cash;
+    expect(s.answer.text).toMatch(/runs short in week 4/);
+    expect(s.actions.some((a) => /funding/i.test(a.text))).toBe(true);
+  });
+});
+
+describe('story: decisions', () => {
+  it('names break-even and the costs whose class matters most', () => {
+    expect(story.decisions.answer.text).toContain(fmtInr(bundle.owner.breakEven.salesPerMonth!));
+    const sens = bundle.owner.breakEven.sensitivity.slice(0, 3);
+    expect(sens.length).toBeGreaterThan(0);
+    expect(story.decisions.actions.length).toBe(sens.length);
+    sens.forEach((x, i) => expect(story.decisions.actions[i].text).toContain(x.ledger));
   });
 });
