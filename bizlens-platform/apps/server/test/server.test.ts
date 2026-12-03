@@ -64,6 +64,15 @@ describe('agent sync → analysis', () => {
     expect((await send('bogus', [])).status).toBe(400);
     expect((await call('POST', '/api/agent/sync/end', agentToken, { syncId, ok: true, asOf: books.to, verification: ver(books.vouchers.length, books.ledgers.length) })).status).toBe(200);
   });
+  it('explains each page in plain language and keeps companies private', async () => {
+    const st = await call('GET', `/api/companies/${tallyId}/story`, admin);
+    expect(st.status).toBe(200);
+    expect(st.body.mode).toBe('tally');
+    expect(st.body.pages.costs.question).toBe('Where does money go?');
+    expect(Object.keys(st.body.pages).sort()).toEqual(['cash', 'costs', 'customers', 'decisions', 'home', 'products']);
+    expect((await call('GET', `/api/companies/${tallyId}/story`, otherOrg)).status).toBe(404);
+    expect((await call('GET', `/api/companies/${tallyId}/story`, null)).status).toBe(401);
+  });
   it('returns the same numbers the engine produces from the original books', async () => {
     const a = await call('GET', `/api/companies/${tallyId}/analysis`, admin);
     expect(a.status).toBe(200);

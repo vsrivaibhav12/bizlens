@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  analyseManual, baseFromOwner, buildHome, currentValue, goalProgress, GOAL_TYPES, manualHome, type GoalDef, toLegacyCls, type CostTag, baseFromReport, benchmark, BENCH_METRICS, budgetVsActual, planGoal, simulate, stressTest, traceFigure, traceItem, traceLedger, traceVoucher,
+  analyseManual, baseFromOwner, buildHome, explainManual, explainTally, currentValue, goalProgress, GOAL_TYPES, manualHome, type GoalDef, toLegacyCls, type CostTag, baseFromReport, benchmark, BENCH_METRICS, budgetVsActual, planGoal, simulate, stressTest, traceFigure, traceItem, traceLedger, traceVoucher,
   type Decision, type FigureKey, type Metrics, DEFAULT_THRESHOLDS
 } from '@bizlens/engine';
 import type { Db } from './db.ts';
@@ -302,6 +302,16 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     const e = await getAnalysis(db, c, rangeOf(req));
     if (!e) return { mode: 'tally', empty: true, message: 'No data yet. Install the agent and run the first sync.' };
     return { mode: 'tally', ...e.bundle };
+  });
+
+  /* ── plain-language explanation of each owner page ── */
+  app.get('/api/companies/:id/story', { preHandler: authUser }, async (req) => {
+    const c = await companyFor(req);
+    const thr = { ...DEFAULT_THRESHOLDS, ...(c.settings?.thresholds ?? {}) };
+    if (c.source === 'manual') { const pages = explainManual(await manualNow(c)); return Object.keys(pages).length ? { mode: 'manual', pages } : { mode: 'manual', empty: true }; }
+    const e = await getAnalysis(db, c, rangeOf(req));
+    if (!e) return { mode: 'tally', empty: true };
+    return { mode: 'tally', pages: explainTally(e.ix, e.bundle, thr) };
   });
 
   /* ── numbers only the owner knows: loan principal, planned purchases, withdrawals ── */
