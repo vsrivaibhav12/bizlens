@@ -1,0 +1,8 @@
+{
+  "serverUrl": "https://your-bizlens-server",
+  "agentToken": "agt_… (shown once when you add the company in BizLens)",
+  "tallyUrl": "http://127.0.0.1:9000",
+  "tallyCompany": "Exact company name as shown in TallyPrime",
+  "historyYears": 2,
+  "syncEveryMinutes": 360
+}

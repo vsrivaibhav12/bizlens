@@ -1,0 +1,9 @@
+{
+  "name": "@bizlens/agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "BizLens office agent: reads TallyPrime (read-only) and pushes verified books to your BizLens server.",
+  "engines": { "node": ">=22.13.0" },
+  "scripts": { "start": "node src/index.js" }
+}
