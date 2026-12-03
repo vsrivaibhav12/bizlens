@@ -20,8 +20,8 @@ export function Panel({ title, sub, right, children, flush, id }: { title?: Reac
 }
 
 /** A ruled strip of headline numbers. Not boxes: hairlines between figures. */
-export function Strip({ children, cols }: { children: ReactNode; cols?: number }) {
-  return <div className="strip" style={cols ? ({ ['--cols' as any]: cols }) : undefined}>{children}</div>;
+export function Strip({ children, cols, className = '' }: { children: ReactNode; cols?: number; className?: string }) {
+  return <div className={`strip ${className}`} style={cols ? ({ ['--cols' as any]: cols }) : undefined}>{children}</div>;
 }
 export function Fig({ label, value, sub, tone = '', onClick, hint, badge }: { label: ReactNode; value: ReactNode; sub?: ReactNode; tone?: '' | 'good' | 'warn' | 'bad'; onClick?: () => void; hint?: string; badge?: ReactNode }) {
   const Tag: any = onClick ? 'button' : 'div';
