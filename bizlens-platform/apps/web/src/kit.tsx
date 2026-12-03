@@ -44,37 +44,6 @@ export function How({ title = 'How is this calculated?', children }: { title?: s
   </div>;
 }
 
-/** The ₹100 view: one square per rupee, coloured by where it goes. */
-export function Waffle({ parts }: { parts: { label: string; value: number; kind: 'variable' | 'fixed' | 'tax' | 'profit' | 'other' }[] }) {
-  const pos = parts.filter((p) => p.kind !== 'other' && p.value > 0);
-  const loss = parts.find((p) => p.kind === 'profit' && p.value < 0);
-  const cells: string[] = [];
-  let total = 0;
-  pos.forEach((p) => { const n = Math.round(p.value); for (let i = 0; i < n; i++) cells.push(p.kind); total += n; });
-  while (cells.length > 100) cells.pop();
-  while (cells.length < 100) cells.push('empty');
-  void total;
-  return <div className="waffle-wrap">
-    <div className="waffle" role="img" aria-label={parts.map((p) => `₹${Math.round(p.value)} ${p.label}`).join(', ')}>{cells.map((k, i) => <i key={i} className={`w-${k}`} />)}</div>
-    <ul className="waffle-key">
-      {parts.map((p) => <li key={p.label} className={`k-${p.kind}`}><i /><span><b className="num">₹{Math.abs(Math.round(p.value * 10) / 10)}</b>{p.value < 0 && p.kind === 'profit' ? ' lost' : ''}<em>{p.label}</em></span></li>)}
-      {loss && <li className="waffle-note">Costs are higher than sales, so there is no profit to show.</li>}
-    </ul>
-  </div>;
-}
-
-export function Spark({ data, color = '#0b6e63', w = 84, h = 26, dashLast = false }: { data: number[]; color?: string; w?: number; h?: number; dashLast?: boolean }) {
-  const d = data.filter((x) => Number.isFinite(x));
-  if (d.length < 2) return null;
-  const min = Math.min(...d), max = Math.max(...d), span = max - min || 1;
-  const pts = d.map((v, i) => [(i / (d.length - 1)) * (w - 4) + 2, h - 3 - ((v - min) / span) * (h - 6)]);
-  const path = (a: number[][]) => a.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
-  return <svg className="spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden>
-    <path d={path(dashLast ? pts.slice(0, -1) : pts)} fill="none" stroke={color} strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" />
-    {dashLast && <path d={path(pts.slice(-2))} fill="none" stroke={color} strokeWidth="1.4" strokeDasharray="2 2.5" opacity=".7" />}
-  </svg>;
-}
-
 export function Skeleton({ h = 120 }: { h?: number }) { return <div className="skel" style={{ height: h }} aria-busy="true" aria-label="Loading" />; }
 
 export function Progress({ value, tone = '' }: { value: number; tone?: string }) {

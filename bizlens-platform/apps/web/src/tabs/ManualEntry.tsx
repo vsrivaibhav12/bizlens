@@ -9,7 +9,7 @@ const SECTIONS: { title: string; note?: string; fields: Field[] }[] = [
   { title: 'Profit & loss for the period', fields: [['R', 'Sales'], ['PUR', 'Purchases', 'enter 0 if none'], ['INT', 'Interest paid', 'enter 0 if none'], ['OI', 'Other income'], ['NC', 'Non-cash expenses (e.g. depreciation)'], ['INV', 'Change in inventory'], ['TP', 'Profit you are aiming for']] },
   { title: 'Variable costs', note: 'Costs that rise and fall with sales. Fill the parts and we add them up.', fields: [['DM', 'Direct material'], ['DL', 'Direct labour'], ['PKG', 'Packaging & freight'], ['OVC', 'Other variable costs']] },
   { title: 'Fixed costs', note: 'Costs you pay whatever your sales are.', fields: [['RENT', 'Rent'], ['SAL', 'Salaries'], ['UTIL', 'Utilities'], ['MKTG', 'Marketing'], ['ADMIN', 'Admin & other']] },
-  { title: 'Balance sheet — today', fields: [['BS_CASH', 'Cash & bank'], ['BS_INV', 'Inventory'], ['BS_AR', 'Receivables'], ['BS_OTHER_CA', 'Other current assets'], ['BS_LOANS_ADV', 'Loans & advances given'], ['REALISABLE_FA', 'Fixed assets (what you could realise)'], ['BS_AP', 'Payables'], ['BS_CLX', 'Other current liabilities'], ['BS_STB', 'Short-term debt'], ['BS_LTB', 'Long-term debt'], ['BS_OTHER_LIAB', 'Other liabilities'], ['BS_EQ', 'Owners’ equity']] },
+  { title: 'Balance sheet today', fields: [['BS_CASH', 'Cash & bank'], ['BS_INV', 'Inventory'], ['BS_AR', 'Receivables'], ['BS_OTHER_CA', 'Other current assets'], ['BS_LOANS_ADV', 'Loans & advances given'], ['REALISABLE_FA', 'Fixed assets (what you could realise)'], ['BS_AP', 'Payables'], ['BS_CLX', 'Other current liabilities'], ['BS_STB', 'Short-term debt'], ['BS_LTB', 'Long-term debt'], ['BS_OTHER_LIAB', 'Other liabilities'], ['BS_EQ', 'Owners’ equity']] },
   { title: 'Concentration', fields: [['TOP_CUST_PCT', 'Top customers as % of sales'], ['TOP_SUPP_PCT', 'Top suppliers as % of purchases']] }
 ];
 const VC_PARTS = ['DM', 'DL', 'PKG', 'OVC'], FC_PARTS = ['RENT', 'SAL', 'UTIL', 'MKTG', 'ADMIN'];
@@ -35,7 +35,7 @@ export function ManualEntry({ c, a, reload }: TabProps) {
   };
   const del = async (id: number) => { await api(`/api/companies/${c.id}/manual-periods/${id}`, { method: 'DELETE' }); periods.reload(); reload(); };
   return <div className="stack">
-    {a?.errors?.length > 0 && <Notice tone="warn">{a.errors.join(' · ')}</Notice>}
+    {a?.errors?.length > 0 && <Notice tone="warn">{a.errors.join('. ')}</Notice>}
     {<form className="stack" onSubmit={save}>
       <Card title="Which period are these figures for?"><div className="grid g3">
         <label className="f">Name (e.g. “FY 2025-26”)<input value={v.label} onChange={(e) => set('label', e.target.value)} /></label>
@@ -44,13 +44,13 @@ export function ManualEntry({ c, a, reload }: TabProps) {
       </div></Card>
       {SECTIONS.map((s) => <Card key={s.title} title={s.title} right={s.title === 'Variable costs' ? <b className="num">{inr(sum(VC_PARTS))}</b> : s.title === 'Fixed costs' ? <b className="num">{inr(sum(FC_PARTS))}</b> : undefined}>
         {s.note && <p className="sub" style={{ marginTop: 0 }}>{s.note}</p>}
-        <div className="grid g3">{s.fields.map(([k, label, hint]) => <label className="f" key={k}>{label}{hint && <span className="faint"> — {hint}</span>}<input inputMode="decimal" value={v[k] ?? ''} onChange={(e) => set(k, typeInr(e.target.value))} /></label>)}</div>
-        {s.title === 'Fixed costs' && <label className="f" style={{ marginTop: 10, maxWidth: 360 }}>Do these fixed costs already include interest?<select value={v.FC_INCLUDES_INT} onChange={(e) => set('FC_INCLUDES_INT', e.target.value)}><option value="no">No — interest is separate</option><option value="yes">Yes — included above</option></select></label>}
+        <div className="grid g3">{s.fields.map(([k, label, hint]) => <label className="f" key={k}>{label}{hint && <span className="faint">, {hint}</span>}<input inputMode="decimal" value={v[k] ?? ''} onChange={(e) => set(k, typeInr(e.target.value))} /></label>)}</div>
+        {s.title === 'Fixed costs' && <label className="f" style={{ marginTop: 10, maxWidth: 360 }}>Do these fixed costs already include interest?<select value={v.FC_INCLUDES_INT} onChange={(e) => set('FC_INCLUDES_INT', e.target.value)}><option value="no">No, interest is separate</option><option value="yes">Yes, included above</option></select></label>}
       </Card>)}
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       <div><button className="btn primary" disabled={busy}>{busy ? 'Saving…' : 'Save period'}</button></div>
     </form>}
-    <Card title="Periods you have entered">{periods.loading ? <Spinner /> : !periods.data?.length ? <p className="sub">Nothing yet. Add your latest period above — add earlier periods too and BizLens will show your trend and a forecast.</p> :
+    <Card title="Periods you have entered">{periods.loading ? <Spinner /> : !periods.data?.length ? <p className="sub">Nothing yet. Add your latest period above. Add earlier periods too and BizLens will show your trend and a forecast.</p> :
       <table><thead><tr><th>Period</th><th>Ends</th><th>Months</th><th /></tr></thead><tbody>{periods.data.map((p) => <tr key={p.id}><td>{p.label}</td><td>{dateLabel(p.periodEnd)}</td><td>{p.months}</td><td className="right">{<><button className="btn small" onClick={() => load(p)}>Edit</button> <button className="btn small" onClick={() => del(p.id)}>Delete</button></>}</td></tr>)}</tbody></table>}</Card>
   </div>;
 }

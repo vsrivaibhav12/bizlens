@@ -27,7 +27,7 @@ export function DataTrust({ a, c, staff: _staff, reload }: TabProps) {
   const alive = c.agentLastSeen && Date.now() - Date.parse(c.agentLastSeen) < 5 * 60 * 1000;
   const last = c.syncs?.[0], lastOk = c.syncs?.find((s: any) => s.status === 'ok');
   const server = window.location.origin;
-  return <Page title="Data & Trust" sub="What BizLens read, how it was checked, and how every figure ties back to your books.">
+  return <Page title="Data & trust">
     {tally && <Strip cols={4}>
       <Fig label="Last verified read" value={lastOk ? ago(lastOk.finished_at ?? lastOk.started_at) : 'None yet'} tone={last?.status === 'rejected' ? 'warn' : ''} sub={last?.status === 'rejected' ? 'The newest read was not published' : lastOk ? `${(lastOk.vouchers ?? 0).toLocaleString('en-IN')} vouchers` : undefined} />
       <Fig label="Agent" value={alive ? 'Online' : c.agentLastSeen ? 'Offline' : 'Not connected'} tone={alive ? 'good' : 'warn'} sub={c.agentLastSeen ? `last seen ${ago(c.agentLastSeen)}` : undefined} />
@@ -41,7 +41,7 @@ export function DataTrust({ a, c, staff: _staff, reload }: TabProps) {
       {rec.unbalancedVouchers > 0 && <p className="sub">{rec.unbalancedVouchers} voucher(s) do not balance in Tally.</p>}
       {rec.excluded.length > 0 && <p className="sub">Not compared: {rec.excluded.join(', ')}, because they include stock valuation.</p>}
     </Panel>}
-    {o && <Panel title="From Tally's profit to your profit" sub="BizLens profit can differ from Tally's only by things you chose to leave out.">
+    {o && <Panel title="Tally's profit and yours" sub="BizLens profit can differ from Tally's only by things you chose to leave out.">
       <div className="strip" style={{ ['--cols' as any]: 4 }}><Fig label="Tally net profit" value={inr(o.reconciliation.statementNetProfit)} /><Fig label="Left out by you" value={inr(o.reconciliation.ignored)} sub="costs tagged “leave out”" /><Fig label="BizLens profit" value={inr(o.reconciliation.ownerProfit)} /><Fig label="Unexplained" value={Math.abs(o.reconciliation.difference) < 1 ? 'None' : inr(o.reconciliation.difference)} tone={Math.abs(o.reconciliation.difference) < 1 ? 'good' : 'bad'} /></div>
     </Panel>}
     {tally && <Panel flush title="Recent reads from Tally" right={<button className="btn small" disabled={asked} onClick={syncNow}>{asked ? 'Requested' : 'Read now'}</button>}>

@@ -16,7 +16,7 @@ export function Goals({ c }: TabProps) {
   const goals: any[] = g.data.goals, types: any[] = g.data.types;
   const fmt = (type: string, v: number | null) => { const t = types.find((x) => x.type === type); return v == null ? '—' : t?.unit === 'percent' ? `${v.toFixed(1)}%` : inr(v); };
   const patch = async (id: number, body: any) => { await api(`/api/companies/${c.id}/goals/${id}`, { method: 'PATCH', body }); g.reload(); };
-  return <Page title="My Goals" sub="A few targets you set yourself. BizLens shows how far you are and what is in the way, using plain arithmetic." actions={!adding ? <button className="btn primary" onClick={() => setAdding(true)}>Add a goal</button> : undefined}>
+  return <Page title="My goals" actions={!adding ? <button className="btn primary" onClick={() => setAdding(true)}>Add a goal</button> : undefined}>
     {adding && <AddGoal c={c} types={types} done={() => { setAdding(false); g.reload(); }} />}
     {!goals.length && !adding && <Empty2 title="No goals yet" action={<button className="btn primary" onClick={() => setAdding(true)}>Add your first goal</button>}>Pick something like “more monthly profit” or “less stock”, set a target, and BizLens tracks it as new data arrives.</Empty2>}
     <div className="stack24">{goals.map((x) => { const [tone, label] = x.state === 'done' ? ['good', 'Done'] : STATE[x.status] ?? ['', x.status]; const t = types.find((y) => y.type === x.type);

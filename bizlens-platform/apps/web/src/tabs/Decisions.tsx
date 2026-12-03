@@ -43,7 +43,7 @@ export function Decisions({ a, c, story }: TabProps) {
   const [decs, setDecs] = useState<Dec[]>([freshDec('price')]);
   const [res, setRes] = useState<any>(null), [stress, setStress] = useState<any>(null);
   const [busy, setBusy] = useState(''), [err, setErr] = useState(''), [shock, setShock] = useState('1');
-  if (a.mode === 'manual' && !a.report) return <Page title="Decisions"><Notice>Enter a period first. Decisions start from your latest figures.</Notice></Page>;
+  if (a.mode === 'manual' && !a.report) return <Page title="What if I…?"><Notice>Enter a period first. What-if changes start from your latest figures.</Notice></Page>;
   const sy = story?.decisions;
   if (!sy) return <Skeleton h={320} />;
   const body = { decisions: decs.map(decPayload) };

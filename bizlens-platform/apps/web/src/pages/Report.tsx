@@ -31,10 +31,10 @@ export function Report({ id, query, me }: { id: number; query: URLSearchParams; 
   if (co.loading || an.loading || hm.loading || gl.loading) return <Spinner />;
   const err = co.error || an.error || hm.error;
   if (err) return <div style={{ padding: 30 }}><Notice tone="bad">{err}</Notice></div>;
-  if (!ready) return <div style={{ padding: 30 }}><Notice tone="warn">There is no verified data to report on yet.</Notice><p><a href={back}>← Back</a></p></div>;
+  if (!ready) return <div style={{ padding: 30 }}><Notice tone="warn">There is no verified data to report on yet.</Notice><p><a href={back}>Back</a></p></div>;
 
   const c = co.data, a = an.data, h = hm.data.home, tally = a.mode === 'tally';
-  if (!tally) return <div style={{ padding: 30 }}><Notice tone="warn">The Business Review needs data read from Tally. For typed-in figures, use Home and Decisions.</Notice><p><a href={back}>← Back</a></p></div>;
+  if (!tally) return <div style={{ padding: 30 }}><Notice tone="warn">The Business Review needs data read from Tally. For typed-in figures, use Home and Decisions.</Notice><p><a href={back}>Back</a></p></div>;
   const o = a.owner, om = a.ownerMonthly, rc = a.reconcile, g = h.glance, cu = a.customers, st = a.stock, pr = a.products, c13 = a.cash13;
   const pm = (v: number) => v / o.months;
   const goals: any[] = (gl.data?.goals ?? []).filter((x: any) => x.state === 'active');
@@ -44,7 +44,7 @@ export function Report({ id, query, me }: { id: number; query: URLSearchParams; 
 
   return <div className="report-wrap">
     <div className="report-bar no-print">
-      <a className="btn" href={back}>← Back to BizLens</a><span className="grow" />
+      <a className="btn" href={back}>Back to BizLens</a><span className="grow" />
       <span className="sub">Choose “Save as PDF” in the print dialog and turn on “Background graphics”.</span>
       <button className="btn primary" onClick={download}>Download PDF</button>
     </div>
@@ -125,7 +125,7 @@ export function Report({ id, query, me }: { id: number; query: URLSearchParams; 
         <h2 style={{ marginTop: 22 }}>Data quality</h2>
         <ul>
           <li>{rc?.status === 'verified' ? 'All ledger balances rebuilt from vouchers match Tally.' : `${rc?.mismatches?.length ?? 0} ledger balance(s) differ from Tally; see Data & Trust.`}</li>
-          <li>Tally profit {inr(o.reconciliation.statementNetProfit)} → BizLens profit {inr(o.reconciliation.ownerProfit)}{Math.abs(o.reconciliation.ignored) > 1 ? ` (${inr(o.reconciliation.ignored)} of costs left out by you)` : ''}.</li>
+          <li>Tally profit {inr(o.reconciliation.statementNetProfit)}, BizLens profit {inr(o.reconciliation.ownerProfit)}{Math.abs(o.reconciliation.ignored) > 1 ? ` (${inr(o.reconciliation.ignored)} of costs left out by you)` : ''}.</li>
           {o.stockEstimated && <li>Monthly stock movement is estimated; period totals use Tally’s actual stock.</li>}
           {!cu.reconciliation.matched && <li>Customer dues differ from the receivable ledgers by {inr(Math.abs(cu.reconciliation.difference))}.</li>}
           {(h.caveats ?? []).map((x: string, i: number) => <li key={i}>{x}</li>)}
