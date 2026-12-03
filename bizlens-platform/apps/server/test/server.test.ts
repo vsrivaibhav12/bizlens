@@ -272,3 +272,58 @@ describe('client role', () => {
     expect((await call('PUT', `/api/companies/${tallyId}/manual-periods`, bt, body)).status).toBe(404);
   });
 });
+
+/* Keep this last: pairing revokes the company's earlier agent tokens. */
+describe('pairing codes', () => {
+  const code = async (tok: string | null = admin, id = tallyId) => (await call('POST', `/api/companies/${id}/pairing-code`, tok)).body;
+  const pair = (c: string, tallyCompany = 'Fixture Traders') => call('POST', '/api/agent/pair', null, { code: c, tallyCompany });
+  let first = '';
+
+  it('creates a 6 character code and swaps it once for a working agent token', async () => {
+    const c = await code();
+    expect(c.code).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+    expect(Date.parse(c.expiresAt)).toBeGreaterThan(Date.now());
+    const p = await pair(c.code);
+    expect(p.status).toBe(200);
+    expect(p.body.token).toMatch(/^agt_/);
+    expect(p.body.companyId).toBe(tallyId);
+    first = p.body.token;
+    expect((await call('GET', '/api/agent/poll', first)).status).toBe(200);
+    expect((await pair(c.code)).status).toBe(400);
+  });
+  it('refuses an expired code', async () => {
+    const c = await code();
+    await db.query("UPDATE pairing_codes SET expires_at = now() - interval '1 minute'");
+    const p = await pair(c.code);
+    expect(p.status).toBe(400);
+    expect(p.body.error ?? p.body.message).toMatch(/not valid/);
+  });
+  it('a new pairing cancels the earlier agent token and a new code replaces an unused one', async () => {
+    const old = await code();
+    const fresh = await code();
+    expect((await pair(old.code)).status).toBe(400);
+    const p = await pair(fresh.code);
+    expect(p.status).toBe(200);
+    expect((await call('GET', '/api/agent/poll', first)).status).toBe(401);
+    expect((await call('GET', '/api/agent/poll', p.body.token)).status).toBe(200);
+  });
+  it('refuses a different Tally company when the books already hold another one, and keeps the code', async () => {
+    const c = await code();
+    const bad = await pair(c.code, 'Some Other Co');
+    expect(bad.status).toBe(400);
+    expect(bad.body.error ?? bad.body.message).toMatch(/holds books from Fixture Traders/);
+    expect((await pair(c.code)).status).toBe(200);
+  });
+  it('only people who can open the company can create a code, and only for Tally companies', async () => {
+    expect((await call('POST', `/api/companies/${tallyId}/pairing-code`, otherOrg)).status).toBe(404);
+    expect((await call('POST', `/api/companies/${tallyId}/pairing-code`, null)).status).toBe(401);
+    expect((await call('POST', `/api/companies/${manualId}/pairing-code`, admin)).status).toBe(400);
+  });
+  it('stops guessing after 10 wrong codes from one address', async () => {
+    const app2 = await buildApp(db, { webDir: '/nonexistent' });
+    const go = async () => (await app2.inject({ method: 'POST', url: '/api/agent/pair', payload: { code: 'ZZZZZZ', tallyCompany: 'x' } })).statusCode;
+    for (let i = 0; i < 10; i++) expect(await go()).toBe(400);
+    expect(await go()).toBe(429);
+    await app2.close();
+  });
+});

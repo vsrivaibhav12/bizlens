@@ -84,6 +84,8 @@ CREATE TABLE IF NOT EXISTS alerts (id SERIAL PRIMARY KEY, company_id INT NOT NUL
 CREATE TABLE IF NOT EXISTS actions (id SERIAL PRIMARY KEY, company_id INT NOT NULL REFERENCES companies(id) ON DELETE CASCADE, finding_id TEXT, title TEXT NOT NULL, advice TEXT, owner TEXT, status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','done','dropped')), metric_key TEXT, metric_before DOUBLE PRECISION, metric_after DOUBLE PRECISION, created_by INT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), done_at TIMESTAMPTZ);
 
 CREATE TABLE IF NOT EXISTS goals (id SERIAL PRIMARY KEY, company_id INT NOT NULL REFERENCES companies(id) ON DELETE CASCADE, type TEXT NOT NULL, target DOUBLE PRECISION NOT NULL, baseline DOUBLE PRECISION NOT NULL, started_on TEXT NOT NULL, due_by TEXT, note TEXT, plan JSONB, status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','done','dropped')), created_by INT, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+ALTER TABLE agent_tokens ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS pairing_codes (id SERIAL PRIMARY KEY, company_id INT NOT NULL REFERENCES companies(id) ON DELETE CASCADE, code_hash TEXT NOT NULL UNIQUE, expires_at TIMESTAMPTZ NOT NULL, used_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 ALTER TABLE cost_class ADD COLUMN IF NOT EXISTS tags JSONB;
 ALTER TABLE sync_runs ADD COLUMN IF NOT EXISTS verification JSONB;
 ALTER TABLE sync_runs ADD COLUMN IF NOT EXISTS reasons JSONB;

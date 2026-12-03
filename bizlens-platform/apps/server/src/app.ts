@@ -6,7 +6,7 @@ import {
   type Decision, type FigureKey, type Metrics, DEFAULT_THRESHOLDS
 } from '@bizlens/engine';
 import type { Db } from './db.ts';
-import { hashPassword, hashToken, newAgentToken, signToken, verifyPassword, verifyToken, type TokenUser } from './auth.ts';
+import { hashPassword, hashToken, newAgentToken, newPairingCode, signToken, verifyPassword, verifyToken, type TokenUser } from './auth.ts';
 import { forget, getAnalysis, getCompany, loadBudgets, loadManualPeriods, loadOverrides, refreshSnapshots, storeManualSnapshots, type CompanyRow } from './repo.ts';
 
 declare module 'fastify' { interface FastifyRequest { user?: TokenUser; agentCompany?: number } }
@@ -64,7 +64,7 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     const h = req.headers.authorization ?? '';
     const t = h.startsWith('Bearer agt_') ? h.slice(7) : '';
     if (!t) throw fail(401, 'Agent token required.');
-    const row = (await db.query<{ company_id: number; id: number }>('SELECT id, company_id FROM agent_tokens WHERE token_hash=$1', [hashToken(t)]))[0];
+    const row = (await db.query<{ company_id: number; id: number }>('SELECT id, company_id FROM agent_tokens WHERE token_hash=$1 AND revoked_at IS NULL', [hashToken(t)]))[0];
     if (!row) throw fail(401, 'Unknown agent token.');
     await db.query('UPDATE agent_tokens SET last_seen=now() WHERE id=$1', [row.id]);
     req.agentCompany = row.company_id;
@@ -185,6 +185,47 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     const t = newAgentToken();
     await db.query('INSERT INTO agent_tokens (company_id, token_hash, label) VALUES ($1,$2,$3)', [c.id, hashToken(t), str((req.body as any)?.label ?? 'Office PC', 'label', 60)]);
     return { token: t, note: 'Copy this now — it is shown only once.' };
+  });
+  /* ── pairing: a short code shown in BizLens, typed once into the agent's setup page ── */
+  app.post('/api/companies/:id/pairing-code', { preHandler: authUser }, async (req) => {
+    const c = await companyFor(req);
+    if (c.source !== 'tally') throw fail(400, 'Only Tally companies use the agent.');
+    await db.query('DELETE FROM pairing_codes WHERE company_id=$1 AND used_at IS NULL', [c.id]);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const code = newPairingCode();
+      const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+      const clash = await db.query('SELECT 1 FROM pairing_codes WHERE code_hash=$1', [hashToken(code)]);
+      if (clash.length) continue;
+      await db.query('INSERT INTO pairing_codes (company_id, code_hash, expires_at) VALUES ($1,$2,$3)', [c.id, hashToken(code), expiresAt.toISOString()]);
+      return { code, expiresAt: expiresAt.toISOString() };
+    }
+    throw fail(500, 'Could not create a code. Try again.');
+  });
+  const pairFailures = new Map<string, { n: number; until: number }>();
+  app.post('/api/agent/pair', async (req) => {
+    const ip = req.ip, now = Date.now();
+    const f = pairFailures.get(ip);
+    if (f && f.until > now && f.n >= 10) throw fail(429, 'Too many wrong codes. Wait 15 minutes and try again.');
+    const b = (req.body ?? {}) as any;
+    const code = String(b.code ?? '').trim().toUpperCase();
+    const tallyCompany = str(b.tallyCompany, 'tallyCompany', 200);
+    const row = code ? (await db.query<{ id: number; company_id: number }>('SELECT id, company_id FROM pairing_codes WHERE code_hash=$1 AND used_at IS NULL AND expires_at > now()', [hashToken(code)]))[0] : undefined;
+    if (!row) {
+      const cur = f && f.until > now ? f : { n: 0, until: now + 15 * 60 * 1000 };
+      pairFailures.set(ip, { n: cur.n + 1, until: cur.until });
+      throw fail(400, 'That code is not valid. Create a new one in BizLens.');
+    }
+    const c = (await getCompany(db, row.company_id))!;
+    if (c.last_sync_at && c.tally_company && c.tally_company !== tallyCompany) throw fail(400, `This BizLens company holds books from ${c.tally_company}. Add a new company for ${tallyCompany}.`);
+    const token = newAgentToken();
+    await db.tx(async (t) => {
+      const id = (await t.query<{ id: number }>('INSERT INTO agent_tokens (company_id, token_hash, label) VALUES ($1,$2,$3) RETURNING id', [c.id, hashToken(token), 'Paired PC']))[0].id;
+      await t.query('UPDATE agent_tokens SET revoked_at=now() WHERE company_id=$1 AND id<>$2 AND revoked_at IS NULL', [c.id, id]);
+      await t.query('UPDATE companies SET tally_company=$1 WHERE id=$2', [tallyCompany, c.id]);
+      await t.query('UPDATE pairing_codes SET used_at=now() WHERE id=$1', [row.id]);
+    });
+    pairFailures.delete(ip);
+    return { token, companyId: c.id, name: c.name };
   });
   app.post('/api/companies/:id/sync-request', { preHandler: authUser }, async (req) => {
     const c = await companyFor(req);
