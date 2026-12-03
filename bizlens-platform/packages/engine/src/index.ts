@@ -23,3 +23,4 @@ export * from './analyse.ts';
 export * from './history.ts';
 export * from './manual.ts';
 export * from './health.ts';
+export * from './story.ts';

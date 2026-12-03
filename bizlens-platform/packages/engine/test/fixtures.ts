@@ -3,7 +3,7 @@ import { addDays, rng } from '../src/util.ts';
 import { BooksIndex, fyStartOf } from '../src/books.ts';
 
 /** A deterministic 12-month trading business with known behaviours baked in. */
-export function makeBooks(opts: { seed?: number; months?: number; startYear?: number } = {}): Books {
+export function makeBooks(opts: { seed?: number; months?: number; startYear?: number; rentMultiplier?: number } = {}): Books {
   const r = rng(opts.seed ?? 11);
   const months = opts.months ?? 12;
   const y0 = opts.startYear ?? 2025;
@@ -73,7 +73,7 @@ export function makeBooks(opts: { seed?: number; months?: number; startYear?: nu
     }
     // fixed costs (paid from bank on the 5th) and variable costs
     const pay = (ledger: string, amount: number, day: number) => mk(`${prefix}-${String(day).padStart(2, '0')}`, 'Payment', 'payment', null, [{ ledger, amount: Math.round(amount) }, { ledger: 'HDFC Bank', amount: -Math.round(amount) }]);
-    pay('Rent', 50000, 5); pay('Salary', 120000, 28); pay('Telephone Charges', 4000 + (r() < 0.5 ? 200 : -200), 10);
+    pay('Rent', 50000 * (opts.rentMultiplier ?? 1), 5); pay('Salary', 120000, 28); pay('Telephone Charges', 4000 + (r() < 0.5 ? 200 : -200), 10);
     pay('Freight Outward', monthSales * 0.03, 25); pay('Sales Commission', monthSales * 0.02, 26);
     pay('Interest on Term Loan', 10000, 5);
     mk(`${prefix}-05`, 'Payment', 'payment', null, [{ ledger: 'Term Loan - HDFC', amount: 20000 }, { ledger: 'HDFC Bank', amount: -20000 }]);
