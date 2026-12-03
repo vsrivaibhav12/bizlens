@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { ChevronDown, Info } from 'lucide-react';
 import { inr } from './fmt';
+import type { PageKey, PageStory } from './story';
 
 /** Page frame: one message per page header, actions at the right. */
 export function Page({ title, sub, actions, children }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
@@ -88,4 +89,27 @@ export const rupees = (v: number | null | undefined) => inr(v);
 
 export function Empty2({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return <div className="empty2"><h3>{title}</h3>{children && <p>{children}</p>}{action}</div>;
+}
+
+/** The shared layout of every owner page: the answer, a chart, what it means, what you can do, then detail. */
+export function QuestionPage({ s, figures, chart, children, actions }: { s: PageStory; figures?: ReactNode; chart?: ReactNode; children?: ReactNode; actions?: ReactNode }) {
+  const id = /#\/c\/(\d+)/.exec(window.location.hash)?.[1];
+  const go = (p?: PageKey) => (p && id ? `#/c/${id}/${p}` : undefined);
+  return <Page title={s.question} actions={actions}>
+    <p className={`answer ${s.answer.tone ?? ''}`}>{s.answer.text}</p>
+    {figures}
+    {chart && <Panel>{chart}</Panel>}
+    {s.meaning.length > 0 && <Panel title="What this means">
+      <ul className="say">{s.meaning.map((m, i) => <li key={i} className={m.tone ?? ''}><span className="mk" /><span>{m.text}</span></li>)}</ul>
+    </Panel>}
+    {s.actions.length > 0 && <Panel title="What you can do">
+      <ul className="acts">{s.actions.map((a, i) => {
+        const href = go(a.page);
+        return <li key={i}>{href ? <a href={href} className="act-t">{a.text}</a> : <span className="act-t">{a.text}</span>}
+          {a.impactPerYear != null && <span className="act-v num" title={a.basis}>about {inr(a.impactPerYear)} a year</span>}</li>;
+      })}</ul>
+    </Panel>}
+    {children}
+    {s.caveats.length > 0 && <div className="caveats">{s.caveats.map((c) => <p key={c} className="sub">{c}</p>)}</div>}
+  </Page>;
 }

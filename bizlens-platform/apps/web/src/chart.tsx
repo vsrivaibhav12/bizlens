@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react';
 import * as echarts from 'echarts/core';
-import { BarChart, LineChart, ScatterChart } from 'echarts/charts';
+import type { Slice } from './story';
+import { BarChart, LineChart, PieChart, ScatterChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, MarkAreaComponent } from 'echarts/components';
 import { CanvasRenderer, SVGRenderer } from 'echarts/renderers';
-echarts.use([BarChart, LineChart, ScatterChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, MarkAreaComponent, CanvasRenderer, SVGRenderer]);
+echarts.use([BarChart, LineChart, PieChart, ScatterChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, MarkAreaComponent, CanvasRenderer, SVGRenderer]);
 
 /** One colour per job, in a fixed order. Never recoloured by rank. */
 export const COLORS = { var: '#257de0', fix: '#f47230', profit: '#00b894', tax: '#6a4ce2', other: '#f2a600', grey: '#b9c2cf', ink: '#121a2a', brand: '#0b6e63', red: '#c4351f', line: '#dfe5ec', soft: '#edf1f5', text: '#5d6b82',
@@ -65,4 +66,18 @@ export function waterfall(steps: { name: string; value: number; color: string; t
       { type: 'bar', stack: 'w', data: down, barMaxWidth: 46, itemStyle: { borderRadius: [0, 0, 4, 4] } }
     ]
   };
+}
+
+const CAT = ['#257de0', '#f47230', '#00b894', '#6a4ce2', '#f2a600'];
+const KIND: Record<string, string> = { variable: COLORS.var, fixed: COLORS.fix, tax: COLORS.tax, profit: COLORS.profit };
+
+/** A pie with each slice named and shown as a share. At most six slices; no legend. */
+export function Pie({ title, slices, height = 280 }: { title: string; slices: Slice[]; height?: number }) {
+  const data = slices.map((s, i) => ({ name: s.label, value: s.value, itemStyle: { color: s.kind !== 'other' ? KIND[s.kind] : s.label === 'Everyone else' ? COLORS.grey : CAT[i % CAT.length] } }));
+  const option = {
+    xAxis: undefined, yAxis: undefined, grid: undefined,
+    tooltip: { trigger: 'item', confine: true, formatter: '{b}: {d}%' },
+    series: [{ type: 'pie', radius: ['38%', '64%'], center: ['50%', '50%'], data, avoidLabelOverlap: true, itemStyle: { borderColor: '#fff', borderWidth: 2 }, label: { formatter: '{b}\n{d}%', color: '#364152', fontSize: 12.5 }, labelLine: { lineStyle: { color: '#b9c2cf' } } }]
+  };
+  return <div className="pie"><h3 className="chart-t">{title}</h3><Chart option={option} height={height} label={`${title}: ${slices.map((s) => `${s.label} ${Math.round(s.value)}`).join(', ')}`} /></div>;
 }
