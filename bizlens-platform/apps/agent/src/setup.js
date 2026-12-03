@@ -55,12 +55,12 @@ export function createSetupRoutes({ fetchCompanies, pair, save, config, startAut
         if (!serverUrl) throw new Error('Enter the BizLens address.');
         if (!/^[A-Za-z0-9]{6}$/.test(String(it?.code ?? '').trim())) throw new Error('Enter the 6 character code from BizLens.');
         const r = await pair(serverUrl, String(it.code).trim().toUpperCase(), tallyCompany);
-        added.push({ tallyCompany, agentToken: r.token });
+        added.push({ tallyCompany, agentToken: r.token, companyId: r.companyId });
         results.push({ tallyCompany, ok: true });
       } catch (e) { results.push({ tallyCompany, ok: false, message: String(e.message ?? e) }); }
     }
     if (added.length) {
-      const keep = (config.companies ?? []).filter((c) => !added.some((a) => a.tallyCompany === c.tallyCompany));
+      const keep = (config.companies ?? []).filter((c) => !added.some((a) => a.tallyCompany === c.tallyCompany || (a.companyId != null && a.companyId === c.companyId)));
       save({ serverUrl, companies: [...keep, ...added] });
       onPaired();
     }

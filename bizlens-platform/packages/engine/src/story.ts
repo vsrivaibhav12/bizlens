@@ -170,7 +170,8 @@ function products(b: Bundle): PageStory {
   if (st.available) {
     meaning.push(line(`${fmtInr(st.deadValue)} of stock (${fmtPct(st.deadShare, 0)}) has not sold in 180 days.`, [fig('deadValue', b), fig('deadShare', b)], st.deadShare > 0.2 ? 'warn' : undefined));
     if (st.excessValue > 0) meaning.push(line(`${fmtInr(st.excessValue)} of stock is more than 90 days of cover on items that still sell.`, [fig('excessValue', b)]));
-    pie = { title: 'Stock by days since last sale', slices: (Object.entries(st.buckets) as [string, number][]).filter(([, v]) => v > 0).map(([k, v]) => ({ label: AGE_LABEL[k] ?? k, value: v, kind: 'other' as const })) };
+    const slices = (Object.entries(st.buckets) as [string, number][]).filter(([, v]) => v > 0).map(([k, v]) => ({ label: AGE_LABEL[k] ?? k, value: v, kind: 'other' as const }));
+    if (slices.length) pie = { title: 'Stock by days since last sale', slices };
     if (st.notMovingValue > 0 && !st.findings.some((f) => f.severity !== 'positive')) actions.push(action(`Sell down or return stock that has not moved, worth ${fmtInr(st.notMovingValue)}.`, null, 'Cash released, not a yearly saving', 'products'));
   }
   for (const f of [...pr.findings, ...st.findings]) if (f.severity !== 'positive' && f.area !== 'data') actions.push(action(f.action ? `${f.title}. ${f.action}` : f.title, f.impact, f.detail, 'products'));
@@ -181,11 +182,14 @@ function cash(b: Bundle): PageStory {
   const c = b.cash13;
   const base = { key: 'cash' as const, question: QUESTIONS.cash };
   const caveats = c.assumptions.slice(0, 3).map(tidy);
-  if (!c.weeks.length) return { ...base, answer: line('The 13-week cash outlook needs more history before it can be shown.'), meaning: [], actions: [], caveats };
+  if (!c.weeks.length || b.owner.months < 3) return { ...base, answer: line('The 13-week cash outlook needs more history before it can be shown.'), meaning: [], actions: [], caveats };
   const short = c.firstShortfallWeek != null;
+  const rises = c.minWeek === 0;                 // cash never dips below today's balance
   const answer = short
     ? line(`Cash runs short in week ${c.firstShortfallWeek}. It is lowest at ${fmtInr(c.minCash)} in week ${c.minWeek}.`, [fig('minCash', b), fig('minWeek', b)], 'bad')
-    : line(`Cash stays above ${fmtInr(c.minCash)} for the next ${c.weeks.length} weeks. The lowest point is in week ${c.minWeek}.`, [fig('minCash', b), fig('minWeek', b)], 'good');
+    : rises
+      ? line(`Cash stays at or above today's ${fmtInr(c.minCash)} for the next ${c.weeks.length} weeks.`, [fig('minCash', b)], 'good')
+      : line(`Cash stays above ${fmtInr(c.minCash)} for the next ${c.weeks.length} weeks. The lowest point is in week ${c.minWeek}.`, [fig('minCash', b), fig('minWeek', b)], 'good');
   const meaning: StoryLine[] = [];
   if (c.conservative) meaning.push(line(`If customers pay slower, the lowest point falls to ${fmtInr(c.conservative.minCash)} in week ${c.conservative.minWeek}.`, [fig('conservativeMinCash', b)], c.conservative.minCash < 0 ? 'bad' : undefined));
   if (c.collectionsAtRisk > 0) meaning.push(line(`${fmtInr(c.collectionsAtRisk)} of expected collections may arrive late.`, [fig('collectionsAtRisk', b)], 'warn'));

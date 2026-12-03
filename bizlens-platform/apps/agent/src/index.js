@@ -52,7 +52,11 @@ http.createServer((req, res) => {
 <pre style="background:#f4f4f4;padding:10px;overflow:auto">${esc(st.log.join('\n') || 'No activity yet')}</pre>`).join('');
   res.end(`<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=10><title>BizLens agent</title>
 <body style="font:15px system-ui;max-width:640px;margin:40px auto"><h2>BizLens agent ${VERSION}</h2>${rows || '<p>Starting…</p>'}</body>`);
-}).listen(port, '127.0.0.1', () => console.log(`Status page: http://127.0.0.1:${port}\n`)).on('error', () => {});
+}).listen(port, '127.0.0.1', () => console.log(`Status page: http://127.0.0.1:${port}\n`)).on('error', (e) => {
+  if (e.code !== 'EADDRINUSE') return;
+  console.log(`BizLens agent is already running (status page: http://127.0.0.1:${port}). Nothing more to do.`);
+  process.exit(0);
+});
 
 if (needsSetup) {
   console.log(`Setup page: http://127.0.0.1:${port}/setup`);

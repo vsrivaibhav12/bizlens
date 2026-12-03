@@ -43,7 +43,7 @@ export function createRunner({ sync = runSync, log = () => {}, now = () => Date.
         const age = p.lastSyncAt ? (now() - Date.parse(p.lastSyncAt)) / 60000 : Infinity;
         if (p.syncRequested) run(co, 'requested from BizLens');
         else if (age >= config.syncEveryMinutes) run(co, 'schedule');
-        else if (!st.running && st.lastError?.startsWith('Cannot reach')) st.lastError = null;
+        else if (!st.running && (st.lastError === DISCONNECTED || st.lastError?.startsWith('Cannot reach'))) st.lastError = null;
       } catch (e) {
         if (!st.running) st.lastError = e.status === 401 ? DISCONNECTED : `Cannot reach BizLens: ${e.message}`;
       }

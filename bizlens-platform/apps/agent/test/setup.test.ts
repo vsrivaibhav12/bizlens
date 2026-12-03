@@ -79,6 +79,15 @@ describe('agent setup page', () => {
     const saved = JSON.parse(fs.readFileSync(SETTINGS, 'utf8'));
     expect(saved.companies.map((c: any) => c.tallyCompany).sort()).toEqual([mock.books.company, second.company].sort());
   });
+  it('replaces an old entry for the same BizLens company instead of leaving it behind', async () => {
+    const { saveSettings, config } = await import('../src/config.js');
+    saveSettings({ companies: [{ tallyCompany: '', agentToken: 'agt_old', companyId: ids[0] }] });
+    expect(config.companies[0].companyId).toBe(ids[0]);
+    const r = await hit('POST', '/setup/pair', { serverUrl, items: [{ tallyCompany: mock.books.company, code: await code(0) }] });
+    expect(r.body.results[0].ok).toBe(true);
+    const saved = JSON.parse(fs.readFileSync(SETTINGS, 'utf8'));
+    expect(saved.companies.map((c: any) => c.tallyCompany)).toEqual([mock.books.company]);
+  });
   it('turns start with Windows on and off', async () => {
     expect((await hit('POST', '/setup/autostart', { on: true })).body.ok).toBe(true);
     expect((await hit('POST', '/setup/autostart', { on: false })).body.ok).toBe(true);

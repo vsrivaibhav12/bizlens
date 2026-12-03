@@ -326,4 +326,29 @@ describe('pairing codes', () => {
     expect(await go()).toBe(429);
     await app2.close();
   });
+  it('a code can be used only once even when two requests arrive together', async () => {
+    const c = await code();
+    const [a, b] = await Promise.all([pair(c.code), pair(c.code)]);
+    expect([a.status, b.status].sort()).toEqual([200, 400]);
+    const live = await db.query<{ n: string }>('SELECT count(*)::text AS n FROM agent_tokens WHERE company_id=$1 AND revoked_at IS NULL', [tallyId]);
+    expect(live[0].n).toBe('1');
+  });
+  it('a good pairing does not give back guesses already spent', async () => {
+    const app2 = await buildApp(db, { webDir: '/nonexistent' });
+    const go = async (c: string) => (await app2.inject({ method: 'POST', url: '/api/agent/pair', remoteAddress: '10.9.9.9', payload: { code: c, tallyCompany: 'Fixture Traders' } })).statusCode;
+    for (let i = 0; i < 9; i++) expect(await go('ZZZZZZ')).toBe(400);
+    expect(await go((await code()).code)).toBe(200);
+    expect(await go('ZZZZZZ')).toBe(400);
+    expect(await go('ZZZZZZ')).toBe(429);
+    await app2.close();
+  });
+  it('the agent download needs the public address unless it is opened on this machine', async () => {
+    const get = (host: string) => app.inject({ method: 'GET', url: '/agent/bizlens-agent.zip', headers: { authorization: `Bearer ${admin}`, host } });
+    const prev = process.env.PUBLIC_URL; delete process.env.PUBLIC_URL;
+    const r = await get('bizlens.example');
+    expect(r.statusCode).toBe(404);
+    expect(r.body).toMatch(/PUBLIC_URL/);
+    expect((await get('localhost:8091')).body).not.toMatch(/PUBLIC_URL/);
+    if (prev !== undefined) process.env.PUBLIC_URL = prev;
+  });
 });

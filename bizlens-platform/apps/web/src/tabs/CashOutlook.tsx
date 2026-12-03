@@ -22,7 +22,7 @@ export function CashOutlook({ c, a, story, reload }: TabProps) {
   } : null;
   return <QuestionPage s={s}
     figures={<Strip cols={2} className="lead-first">
-      <Fig label="Lowest cash, next 13 weeks" value={inr(c13.minCash)} tone={c13.minCash < 0 ? 'bad' : ''} sub={`in week ${c13.minWeek}`} />
+      <Fig label="Lowest cash, next 13 weeks" value={inr(c13.minCash)} tone={c13.minCash < 0 ? 'bad' : ''} sub={c13.minWeek === 0 ? 'today, cash only rises' : `in week ${c13.minWeek}`} />
       <Fig label="Cash and bank" value={inr(rw.cash)} onClick={() => trace.figure('cash', 'Cash and bank')} sub={`as of ${dateLabel(c13.asOf)}`} />
       <Fig label="Loan payment cover" value={ln.value != null ? `${ln.value.toFixed(1)}×` : 'No loan'} tone={ln.value != null && ln.value < 1.25 ? 'warn' : ''} sub={ln.value != null ? `Earnings ${inr(ln.earnings)} vs payments ${inr(ln.obligations)}` : undefined} />
     </Strip>}

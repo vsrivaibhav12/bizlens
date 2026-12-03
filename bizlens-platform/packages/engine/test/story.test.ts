@@ -20,6 +20,13 @@ describe('story: shared rules', () => {
       expect(f.value, `${k}:${f.key}`).toBeCloseTo(v!, 6);
     }
   });
+  it('every listed figure really appears in its sentence', () => {
+    const shown = (v: number) => [fmtInr(v), fmtInr(Math.abs(v)), `${Math.round(v * 100)}%`, `${Math.round(Math.abs(v) * 100)}%`, `${Math.round(v)}`, `${Math.round(Math.abs(v))}`, v.toFixed(2), `${Math.abs(v).toFixed(1)}`];
+    const missing: string[] = [];
+    for (const k of KEYS) for (const l of allLines(story[k])) for (const f of l.figures)
+      if (!shown(f.value).some((t) => l.text.includes(t))) missing.push(`${k}:${f.key} (${f.value}) not in "${l.text}"`);
+    expect(missing).toEqual([]);
+  });
   it('never claims a cause and never uses an em dash', () => {
     for (const k of KEYS) { expect(allText(story[k])).not.toMatch(/because|due to|caused/i); expect(allText(story[k])).not.toContain('—'); }
   });
@@ -136,11 +143,29 @@ describe('story: cash', () => {
     expect(s.cash).toBeUndefined();
     expect(s.answer.text).toMatch(/more history/i);
   });
+  it('asks for more history when the books cover under three months, even though a forecast exists', () => {
+    const s = explainTally(ix, { ...bundle, owner: { ...bundle.owner, months: 2 } }).cash;
+    expect(s.cash).toBeUndefined();
+    expect(s.answer.text).toMatch(/more history/i);
+  });
+  it('never says the lowest point is week 0 when cash only rises', () => {
+    const s = explainTally(ix, { ...bundle, cash13: { ...bundle.cash13, minWeek: 0, minCash: bundle.cash13.openingCash, firstShortfallWeek: null } }).cash;
+    expect(s.answer.text).not.toMatch(/week 0/);
+    expect(s.answer.text).toContain(fmtInr(bundle.cash13.openingCash));
+  });
   it('states a funding gap when cash goes negative', () => {
     const w = bundle.cash13.weeks.map((x, i) => (i === 3 ? { ...x, closing: -50000 } : x));
     const s = explainTally(ix, { ...bundle, cash13: { ...bundle.cash13, weeks: w, minCash: -50000, minWeek: 4, firstShortfallWeek: 4 } }).cash;
     expect(s.answer.text).toMatch(/runs short in week 4/);
     expect(s.actions.some((a) => /funding/i.test(a.text))).toBe(true);
+  });
+});
+
+describe('story: stock pie', () => {
+  it('draws no pie when every stock bucket is empty', () => {
+    const st = bundle.stock;
+    const s = explainTally(ix, { ...bundle, stock: { ...st, buckets: Object.fromEntries(Object.keys(st.buckets).map((k) => [k, 0])) as any } }).products;
+    expect(s.pie).toBeUndefined();
   });
 });
 

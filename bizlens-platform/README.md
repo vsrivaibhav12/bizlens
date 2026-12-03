@@ -33,7 +33,7 @@ npm start              # http://localhost:8080
 | `BIZLENS_DATA_DIR` | where PGlite keeps its files |
 | `ALLOW_SIGNUP=1` | allow further self sign-ups (the first sign-up creates the firm; later ones are closed by default) |
 
-Put the server behind HTTPS (a reverse proxy such as Caddy or nginx) before exposing it. Sign-in tokens are bearer tokens.
+Set `PUBLIC_URL` (the https address people use) so the agent download points at it, and `TRUST_PROXY=1` when a reverse proxy sits in front. Put the server behind HTTPS (a reverse proxy such as Caddy or nginx) before exposing it. Sign-in tokens are bearer tokens.
 
 ## Connect a Tally company
 

@@ -39,7 +39,8 @@ async function clearStage(db: Db, cid: number) {
 }
 
 export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<FastifyInstance> {
-  const app = Fastify({ logger: false, bodyLimit: 25 * 1024 * 1024 });
+  // behind a reverse proxy set TRUST_PROXY=1 so each visitor keeps their own address (pairing limits, logs)
+  const app = Fastify({ logger: false, bodyLimit: 25 * 1024 * 1024, trustProxy: process.env.TRUST_PROXY === '1' });
 
   app.addHook('onSend', async (_req, reply) => {
     reply.header('X-Content-Type-Options', 'nosniff');
@@ -205,6 +206,7 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
   const pairFailures = new Map<string, { n: number; until: number }>();
   app.post('/api/agent/pair', async (req) => {
     const ip = req.ip, now = Date.now();
+    for (const [k, v] of pairFailures) if (v.until <= now) pairFailures.delete(k);
     const f = pairFailures.get(ip);
     if (f && f.until > now && f.n >= 10) throw fail(429, 'Too many wrong codes. Wait 15 minutes and try again.');
     const b = (req.body ?? {}) as any;
@@ -220,12 +222,12 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     if (c.last_sync_at && c.tally_company && c.tally_company !== tallyCompany) throw fail(400, `This BizLens company holds books from ${c.tally_company}. Add a new company for ${tallyCompany}.`);
     const token = newAgentToken();
     await db.tx(async (t) => {
+      // claim the code first: of two requests carrying it, only one gets a row
+      if (!(await t.query('UPDATE pairing_codes SET used_at=now() WHERE id=$1 AND used_at IS NULL RETURNING id', [row.id])).length) throw fail(400, 'That code is not valid. Create a new one in BizLens.');
       const id = (await t.query<{ id: number }>('INSERT INTO agent_tokens (company_id, token_hash, label) VALUES ($1,$2,$3) RETURNING id', [c.id, hashToken(token), 'Paired PC']))[0].id;
       await t.query('UPDATE agent_tokens SET revoked_at=now() WHERE company_id=$1 AND id<>$2 AND revoked_at IS NULL', [c.id, id]);
       await t.query('UPDATE companies SET tally_company=$1 WHERE id=$2', [tallyCompany, c.id]);
-      await t.query('UPDATE pairing_codes SET used_at=now() WHERE id=$1', [row.id]);
     });
-    pairFailures.delete(ip);
     return { token, companyId: c.id, name: c.name };
   });
   app.post('/api/companies/:id/sync-request', { preHandler: authUser }, async (req) => {
@@ -603,18 +605,20 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
 
   /* ── agent download (signed-in users) ── */
   const agentDir = path.resolve(process.cwd(), 'dist/agent');
-  const zipCache = new Map<string, Buffer>();
+  let zipCache: { url: string; stamp: number; zip: Buffer } | null = null;       // one entry: the address is fixed, so the cache cannot grow
   const walk = (dir: string, base = ''): { name: string; data: Buffer }[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
     d.isDirectory() ? walk(path.join(dir, d.name), `${base}${d.name}/`) : [{ name: `${base}${d.name}`, data: fs.readFileSync(path.join(dir, d.name)) }]);
   app.get('/agent/bizlens-agent.zip', { preHandler: authUser }, async (req, reply) => {
+    // the address goes into the agent, so it must be the public https one, never whatever Host header arrived
+    const host = String(req.headers.host ?? '');
+    const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host);
+    const serverUrl = (process.env.PUBLIC_URL || (local ? `${req.protocol}://${host}` : '')).replace(/\/+$/, '');
+    if (!serverUrl) throw fail(404, 'Set PUBLIC_URL (for example https://bizlens.example.com) on the server before downloading the agent.');
     if (!fs.existsSync(agentDir)) throw fail(404, 'Run npm run build:agent-zip on the server first.');
-    const serverUrl = (process.env.PUBLIC_URL || `${req.protocol}://${req.headers.host}`).replace(/\/+$/, '');
-    let zip = zipCache.get(serverUrl);
-    if (!zip) {
-      zip = buildZip([...walk(agentDir), { name: 'defaults.json', data: Buffer.from(JSON.stringify({ serverUrl }, null, 2)) }]);
-      zipCache.set(serverUrl, zip);
-    }
-    return reply.header('content-disposition', 'attachment; filename="bizlens-agent.zip"').type('application/zip').send(zip);
+    const stamp = fs.statSync(agentDir).mtimeMs;
+    if (!zipCache || zipCache.url !== serverUrl || zipCache.stamp !== stamp)
+      zipCache = { url: serverUrl, stamp, zip: buildZip([...walk(agentDir), { name: 'defaults.json', data: Buffer.from(JSON.stringify({ serverUrl }, null, 2)) }]) };
+    return reply.header('content-disposition', 'attachment; filename="bizlens-agent.zip"').type('application/zip').send(zipCache.zip);
   });
 
   /* ── web app (built by Vite) ── */

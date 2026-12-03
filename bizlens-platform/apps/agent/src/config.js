@@ -27,7 +27,7 @@ export function configure(over = {}) {
   const tallyCompany = e.TALLY_COMPANY || f.tallyCompany || '';
   // one agent, many companies; an old single-company settings file reads as a list of one
   const listed = Array.isArray(f.companies) ? f.companies.filter((c) => c && c.agentToken) : [];
-  const companies = listed.length ? listed.map((c) => ({ tallyCompany: String(c.tallyCompany ?? ''), agentToken: String(c.agentToken) }))
+  const companies = listed.length ? listed.map((c) => ({ tallyCompany: String(c.tallyCompany ?? ''), agentToken: String(c.agentToken), ...(c.companyId != null ? { companyId: c.companyId } : {}) }))
     : agentToken ? [{ tallyCompany, agentToken }] : [];
   Object.assign(config, {
     serverUrl: String(e.BIZLENS_SERVER || f.serverUrl || readDefaults().serverUrl || '').replace(/\/+$/, ''),

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../server/src/app.ts';
 import { migrate, openDb, type Db } from '../../server/src/db.ts';
@@ -73,5 +74,23 @@ describe('one agent, many companies', () => {
     expect(a.lastError).toBeNull();
     expect(a.lastResult).toMatch(/^OK/);
     expect(b.lastError).toBe('Disconnected from BizLens. Pair this company again.');
+    // pairing again clears the message on the next poll, without waiting for the next scheduled sync
+    const again = await call('POST', '/api/agent/pair', null, { code: (await call('POST', `/api/companies/${ids[1]}/pairing-code`, adm)).body.code, tallyCompany: second.company });
+    configure({ serverUrl, tallyUrl: mock.url, companies: [config.companies[0], { tallyCompany: second.company, agentToken: again.body.token }] });
+    await runner.tick(); await runner.idle();
+    expect(b.lastError).toBeNull();
+  });
+  it('a second agent process says so and exits instead of syncing twice', async () => {
+    const { spawn } = await import('node:child_process');
+    const env = { ...process.env, AGENT_PORT: '4399', BIZLENS_NO_BROWSER: '1', BIZLENS_AGENT_SETTINGS: 'C:/nonexistent/none.json' };
+    const run = () => spawn(process.execPath, ['src/index.js'], { cwd: fileURLToPath(new URL('..', import.meta.url)), env });
+    const first = run();
+    await new Promise((r) => setTimeout(r, 1500));
+    const second = run();
+    let out = ''; second.stdout.on('data', (d) => (out += d)); second.stderr.on('data', (d) => (out += d));
+    const code = await new Promise((r) => { second.on('exit', r); setTimeout(() => r('still running'), 4000); });
+    first.kill(); second.kill();
+    expect(code).toBe(0);
+    expect(out).toMatch(/already running/);
   });
 });

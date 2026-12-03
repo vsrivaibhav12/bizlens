@@ -73,11 +73,14 @@ const KIND: Record<string, string> = { variable: COLORS.var, fixed: COLORS.fix, 
 
 /** A pie with each slice named and shown as a share. At most six slices; no legend. */
 export function Pie({ title, slices, height = 280 }: { title: string; slices: Slice[]; height?: number }) {
+  // a pie of "each ₹100" shows rupees, so the labels match the sentence even when other income pushes the total past 100
+  const rupees = title.startsWith('Each ₹100');
+  const show = (p: any) => (rupees ? `₹${Math.round(p.value)}` : `${Math.round(p.percent)}%`);
   const data = slices.map((s, i) => ({ name: s.label, value: s.value, itemStyle: { color: s.kind !== 'other' ? KIND[s.kind] : s.label === 'Everyone else' ? COLORS.grey : CAT[i % CAT.length] } }));
   const option = {
     xAxis: undefined, yAxis: undefined, grid: undefined,
-    tooltip: { trigger: 'item', confine: true, formatter: (p: any) => `${p.name}: ${Math.round(p.percent)}%` },
-    series: [{ type: 'pie', radius: ['38%', '64%'], center: ['50%', '50%'], data, avoidLabelOverlap: true, itemStyle: { borderColor: '#fff', borderWidth: 2 }, label: { formatter: (p: any) => `${p.name}\n${Math.round(p.percent)}%`, color: '#364152', fontSize: 12.5 }, labelLine: { lineStyle: { color: '#b9c2cf' } } }]
+    tooltip: { trigger: 'item', confine: true, formatter: (p: any) => `${p.name}: ${show(p)}` },
+    series: [{ type: 'pie', radius: ['38%', '64%'], center: ['50%', '50%'], data, avoidLabelOverlap: true, itemStyle: { borderColor: '#fff', borderWidth: 2 }, label: { formatter: (p: any) => `${p.name}\n${show(p)}`, color: '#364152', fontSize: 12.5 }, labelLine: { lineStyle: { color: '#b9c2cf' } } }]
   };
   return <div className="pie"><h3 className="chart-t">{title}</h3><Chart option={option} height={height} label={`${title}: ${slices.map((s) => `${s.label} ${Math.round(s.value)}`).join(', ')}`} /></div>;
 }
