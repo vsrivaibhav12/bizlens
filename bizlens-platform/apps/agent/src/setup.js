@@ -1,3 +1,4 @@
+import { normalizeServerUrl } from './pairing.js';
 export const hostAllowed = (host, port = 4318) => [`127.0.0.1:${port}`, `localhost:${port}`].includes(String(host));
 const NO_TALLY = 'TallyPrime is not answering on port 9000. In TallyPrime, turn on the XML server on port 9000 and open your company, then retry.';
 
@@ -57,13 +58,14 @@ export function createSetupRoutes({ fetchCompanies, pair, save, config, startAut
   };
 
   async function pairAll(body) {
-    const serverUrl = String(body.serverUrl ?? '').trim().replace(/\/+$/, '');
+    let serverUrl = '', addressError = null;
+    try { serverUrl = normalizeServerUrl(body.serverUrl); } catch (e) { addressError = e; }
     const items = Array.isArray(body.items) ? body.items : [];
     const results = [], added = [];
     for (const it of items) {
       const tallyCompany = String(it?.tallyCompany ?? '');
       try {
-        if (!serverUrl) throw new Error('Enter the BizLens address.');
+        if (addressError) throw addressError;
         if (!/^[A-Za-z0-9]{6}$/.test(String(it?.code ?? '').trim())) throw new Error('Enter the 6 character code from BizLens.');
         const r = await pair(serverUrl, String(it.code).trim().toUpperCase(), tallyCompany);
         added.push({ tallyCompany, agentToken: r.token, companyId: r.companyId });

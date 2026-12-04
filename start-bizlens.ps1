@@ -24,6 +24,13 @@ if (-not (Test-Path "node_modules")) {
     }
 }
 
+if (Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue) {
+    Write-Host "Something is already running on port 8080. That is probably an older BizLens,"  -ForegroundColor Red
+    Write-Host "which will not have the newest features such as pairing codes. Close it and run this again."  -ForegroundColor Red
+    Read-Host "Press Enter to exit"
+    exit 1
+}
+
 $env:ALLOW_SIGNUP = "1"
 $env:BYPASS_AUTH = "1"
 

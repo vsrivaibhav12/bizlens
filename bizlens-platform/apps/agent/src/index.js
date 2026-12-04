@@ -6,6 +6,7 @@ import { config, configure, saveSettings, VERSION, ROOT } from './config.js';
 import { createFetchContext, fetchCompanies } from './fetcher.js';
 import { createSetupRoutes, hostAllowed } from './setup.js';
 import { createRunner } from './runner.js';
+import { pairRequest } from './pairing.js';
 
 configure();
 const once = process.argv.includes('--once');
@@ -35,12 +36,7 @@ start "" /min "${path.join(ROOT, 'BizLens Agent.cmd')}"
 };
 const setup = createSetupRoutes({
   fetchCompanies: async () => (await fetchCompanies(createFetchContext())).data.map((c) => c.name),
-  pair: async (serverUrl, code, tallyCompany) => {
-    const res = await fetch(`${serverUrl}/api/agent/pair`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, tallyCompany }), signal: AbortSignal.timeout(20000) });
-    const j = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(j.error || `BizLens answered ${res.status}`);
-    return j;
-  },
+  pair: pairRequest,
   save: saveSettings, config, startAutostart, onPaired: () => runner.tick(), port
 });
 http.createServer((req, res) => {

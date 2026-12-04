@@ -25,6 +25,15 @@ if not exist "node_modules" (
     )
 )
 
+netstat -ano | findstr ":8080 " | findstr LISTENING >nul
+if %errorlevel% equ 0 (
+    echo Something is already running on port 8080. That is probably an older BizLens,
+    echo which will not have the newest features such as pairing codes.
+    echo Close its window, then run this again.
+    pause
+    exit /b 1
+)
+
 set ALLOW_SIGNUP=1
 set BYPASS_AUTH=1
 

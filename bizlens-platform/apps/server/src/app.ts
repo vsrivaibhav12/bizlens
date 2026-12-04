@@ -223,18 +223,19 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     const b = (req.body ?? {}) as any;
     const code = String(b.code ?? '').trim().toUpperCase();
     const tallyCompany = str(b.tallyCompany, 'tallyCompany', 200);
-    const row = code ? (await db.query<{ id: number; company_id: number }>('SELECT id, company_id FROM pairing_codes WHERE code_hash=$1 AND used_at IS NULL AND expires_at > now()', [hashToken(code)]))[0] : undefined;
-    if (!row) {
+    const found = code ? (await db.query<{ id: number; company_id: number; used: boolean; expired: boolean }>('SELECT id, company_id, used_at IS NOT NULL AS used, expires_at <= now() AS expired FROM pairing_codes WHERE code_hash=$1', [hashToken(code)]))[0] : undefined;
+    if (!found || found.used || found.expired) {
       const cur = f && f.until > now ? f : { n: 0, until: now + 15 * 60 * 1000 };
       pairFailures.set(ip, { n: cur.n + 1, until: cur.until });
-      throw fail(400, 'That code is not valid. Create a new one in BizLens.');
+      throw fail(400, !found ? 'That code is not right. Check the 6 characters, or create a new one in BizLens.' : found.used ? 'That code was already used. Create a new one in BizLens.' : 'That code has expired. Create a new one in BizLens.');
     }
+    const row = found;
     const c = (await getCompany(db, row.company_id))!;
     if (c.last_sync_at && c.tally_company && c.tally_company !== tallyCompany) throw fail(400, `This BizLens company holds books from ${c.tally_company}. Add a new company for ${tallyCompany}.`);
     const token = newAgentToken();
     await db.tx(async (t) => {
       // claim the code first: of two requests carrying it, only one gets a row
-      if (!(await t.query('UPDATE pairing_codes SET used_at=now() WHERE id=$1 AND used_at IS NULL RETURNING id', [row.id])).length) throw fail(400, 'That code is not valid. Create a new one in BizLens.');
+      if (!(await t.query('UPDATE pairing_codes SET used_at=now() WHERE id=$1 AND used_at IS NULL RETURNING id', [row.id])).length) throw fail(400, 'That code was already used. Create a new one in BizLens.');
       const id = (await t.query<{ id: number }>('INSERT INTO agent_tokens (company_id, token_hash, label) VALUES ($1,$2,$3) RETURNING id', [c.id, hashToken(token), 'Paired PC']))[0].id;
       await t.query('UPDATE agent_tokens SET revoked_at=now() WHERE company_id=$1 AND id<>$2 AND revoked_at IS NULL', [c.id, id]);
       await t.query('UPDATE companies SET tally_company=$1 WHERE id=$2', [tallyCompany, c.id]);

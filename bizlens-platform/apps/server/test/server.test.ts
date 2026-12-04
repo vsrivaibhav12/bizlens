@@ -294,14 +294,21 @@ describe('pairing codes', () => {
     expect(p.body.companyId).toBe(tallyId);
     first = p.body.token;
     expect((await call('GET', '/api/agent/poll', first)).status).toBe(200);
-    expect((await pair(c.code)).status).toBe(400);
+    const again = await pair(c.code);
+    expect(again.status).toBe(400);
+    expect(again.body.error).toMatch(/already used/);
+  });
+  it('says plainly when a code is wrong', async () => {
+    const p = await pair('ZZZZZZ');
+    expect(p.status).toBe(400);
+    expect(p.body.error).toMatch(/not right/);
   });
   it('refuses an expired code', async () => {
     const c = await code();
     await db.query("UPDATE pairing_codes SET expires_at = now() - interval '1 minute'");
     const p = await pair(c.code);
     expect(p.status).toBe(400);
-    expect(p.body.error ?? p.body.message).toMatch(/not valid/);
+    expect(p.body.error ?? p.body.message).toMatch(/expired/);
   });
   it('a new pairing cancels the earlier agent token and a new code replaces an unused one', async () => {
     const old = await code();

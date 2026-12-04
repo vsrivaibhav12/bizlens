@@ -70,7 +70,7 @@ export function DataTrust({ a, c, staff: _staff, reload }: TabProps) {
         <li><button className="btn" onClick={makeCode}>Create pairing code</button> and type it into the setup page next to this company.</li>
       </ol>
       {err && <div style={{ marginTop: 10 }}><Notice tone="bad">{err}</Notice></div>}
-      {pair && <div className="pair"><div className="pair-code">{pair.code}</div><div className="sub">Use it within 15 minutes, until {new Date(pair.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. It works once.</div></div>}
+      {pair && <div className="pair"><div className="pair-code">{pair.code}</div><div className="sub">BizLens address for the setup page: <b>{server}</b>. Use the code within 15 minutes, until {new Date(pair.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. It works once.</div></div>}
       <p className="sub">The agent only reads from Tally and never writes to it. One agent can connect several companies: create a code in each BizLens company.</p>
       <How title="Advanced: connect with a key instead">
         <p className="sub">For servers and scripts. Put the key in <code>settings.json</code>. It is shown once.</p>
