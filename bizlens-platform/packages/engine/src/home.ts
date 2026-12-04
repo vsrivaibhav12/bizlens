@@ -132,7 +132,7 @@ export function buildHome(ix: BooksIndex, b: Bundle, goal: { title: string; prog
 export function manualHome(m: ManualBundle): HomeData | null {
   if (!m.report) return null;
   const r = m.report.monthly;
-  const profit = r.Rm - r.VCm - r.FCm;
+  const profit = m.report.totals.actualPL / m.report.totals.M;
   const cm = r.Rm > 0 ? 1 - r.VCm / r.Rm : 0;
   const be = cm > 0 ? r.FCm / cm : null;
   const mos = be != null && r.Rm > 0 ? (r.Rm - be) / r.Rm : null;

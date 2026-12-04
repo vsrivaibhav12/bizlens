@@ -115,6 +115,7 @@ describe('agent sync → analysis', () => {
     expect(codes(await attempt(ver(n, L, { sourceChanged: true })))).toContain('source-changed');
     expect(codes(await attempt(ver(n, L, { gaps: [{ from: '2025-01-01', to: '2025-01-31' }] })))).toContain('coverage-gap');
     expect(codes(await attempt(ver(n + 10, L)))).toContain('upload-incomplete');
+    expect(codes(await attempt(ver(n, L, { unidentified: 1 })))).toContain('unidentifiable-vouchers');
     expect(codes(await attempt(undefined))).toContain('no-report');
     expect(await count()).toBe(before);
     expect((await db.query<{ n: string }>("SELECT count(*)::text n FROM stage_vouchers"))[0].n).toBe('0');
@@ -183,6 +184,10 @@ describe('tally features over the API', () => {
     expect(s.body.summary.profit12.delta).toBeCloseTo(-480000, 0);
     expect((await call('POST', `/api/companies/${tallyId}/stress`, admin, {})).body.runs).toBe(2000);
     expect((await call('POST', `/api/companies/${tallyId}/goal`, admin, { target: 9e7 })).body.gap).toBeGreaterThan(0);
+  });
+  it('rejects invalid simulation decisions', async () => {
+    expect((await call('POST', `/api/companies/${tallyId}/simulate`, admin, { decisions: [{ type: 'hire', count: -1, costPerMonth: 40000, startMonth: 1 }] })).status).toBe(400);
+    expect((await call('POST', `/api/companies/${tallyId}/stress`, admin, { decisions: [{ type: 'loan', amount: 100000, ratePct: 12, tenureMonths: 24, startMonth: 13, purpose: 'cash' }] })).status).toBe(400);
   });
   it('stores a budget and explains the variance', async () => {
     await call('PUT', `/api/companies/${tallyId}/budget`, admin, { lines: [{ month: '2025-06', key: 'Rent', amount: 40000 }, { month: '2025-06', key: '#sales', amount: 1000000 }] });

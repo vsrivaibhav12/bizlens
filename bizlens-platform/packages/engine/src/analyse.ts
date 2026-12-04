@@ -95,7 +95,10 @@ export function analyseTally(books: Books, opts: AnalyseOptions = {}): { ix: Boo
   const cashNow = bs.cash + bs.bank;
   const runwayInfo = { ...runway(cashNow, owner, principalPerMonth, ownerIn.committedPerMonth ?? 0), cash: cashNow };
   const bridge = cashBridge(ix, from, to, ov);
-  const cash13 = cashForecast13(ix, from, to, ov, { plannedCapex: opts.owner?.plannedCapex, drawingsPerMonth: opts.owner?.drawingsPerMonth });
+  const cash13 = cashForecast13(ix, from, to, ov, {
+    plannedCapex: opts.owner?.plannedCapex, drawingsPerMonth: opts.owner?.drawingsPerMonth,
+    principalPerMonth: opts.owner?.principalPerMonth, committedPerMonth: opts.owner?.committedPerMonth
+  });
   const fc = forecast12(ix, from, to, ov, owner);
   const leakage = findLeakage(ix, from, to);
 

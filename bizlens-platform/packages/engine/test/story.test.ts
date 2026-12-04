@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyseManual, analyseTally, buildHome, explainManual, explainTally, figureValue, fmtInr, type PageKey, type PageStory } from '../src/index.ts';
+import { analyseManual, analyseTally, buildHome, explainManual, explainTally, figureValue, fmtInr, manualHome, type PageKey, type PageStory } from '../src/index.ts';
 import { makeBooks } from './fixtures.ts';
 
 const books = makeBooks({ months: 14 });
@@ -220,10 +220,18 @@ describe('story: manual companies', () => {
     const s = explainManual(m).home!;
     expect(s.answer.text).toContain(fmtInr(r.Rm));
     expect(s.answer.figures.find((f) => f.key === 'salesPerMonth')!.value).toBeCloseTo(r.Rm, 6);
-    expect(s.answer.figures.find((f) => f.key === 'profitPerMonth')!.value).toBeCloseTo(r.Rm - r.VCm - r.FCm, 6);
+    expect(s.answer.figures.find((f) => f.key === 'profitPerMonth')!.value).toBeCloseTo(m.report!.totals.actualPL / m.report!.totals.M, 6);
     expect(allText(s)).not.toContain('—');
   });
   it('returns nothing when there is no period yet', () => {
     expect(explainManual(analyseManual('Empty', []))).toEqual({});
+  });
+  it('includes other income, inventory movement and non-cash costs in manual profit', () => {
+    const inputs = { R: 1200000, VC: 700000, FC: 300000, PUR: 600000, INT: 10000, OI: 50000, INV: 20000, NC: 15000, BS_CASH: 400000, BS_INV: 200000, BS_AR: 300000, BS_AP: 250000, BS_EQ: 800000, BS_STB: 0, BS_LTB: 100000 };
+    const m = analyseManual('Typed Co', [{ periodEnd: '2026-03-28', label: 'Mar', months: 1, inputs }]);
+    const expected = (m.report!.totals.R - m.report!.totals.VC - m.report!.totals.FC + m.report!.totals.OI + m.report!.totals.INV - m.report!.totals.NC) / m.report!.totals.M;
+    const h = manualHome(m)!;
+    expect(h.glance.profitPerMonth).toBeCloseTo(expected, 6);
+    expect(h.glance.profitPerMonth).not.toBeCloseTo(m.report!.monthly.Rm - m.report!.monthly.VCm - m.report!.monthly.FCm, 6);
   });
 });

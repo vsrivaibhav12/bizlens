@@ -140,7 +140,7 @@ export interface Cash13 {
   /** same plan under tougher assumptions: slower payers, lower collection odds, 10% lower sales */
   conservative?: { weeks: { week: number; closing: number }[]; minCash: number; minWeek: number; firstShortfallWeek: number | null; assumptions: string[] };
 }
-export interface Cash13Options { weeks?: number; minCashBuffer?: number; plannedCapex?: { week: number; amount: number; label?: string }[]; drawingsPerMonth?: number }
+export interface Cash13Options { weeks?: number; minCashBuffer?: number; plannedCapex?: { week: number; amount: number; label?: string }[]; drawingsPerMonth?: number; principalPerMonth?: number; committedPerMonth?: number }
 
 export function cashForecast13(ix: BooksIndex, from: string, to: string, overrides: ClassOverride[] = [], opts: Cash13Options = {}): Cash13 {
   const base = build13(ix, from, to, overrides, opts, 'base');
@@ -245,15 +245,30 @@ function build13(ix: BooksIndex, from: string, to: string, overrides: ClassOverr
     const date = `${addMonths(monthOf(asOf), mo)}-20`;
     if (date > asOf && daysBetween(asOf, date) <= W * 7) { place(date, mo === 0 ? bs.dutiesTaxes : bs.dutiesTaxes * 0.5, 'outTaxes'); break; }
   }
-  // loan EMIs from history
+  // loan principal + owner commitments
   const monthsN = Math.max(1, mp.months.length);
-  for (const l of bs.lines.longTermBorrowings ?? []) {
-    const repaid = Math.max(0, ix.movement(l.ledger, from, to));
-    const emi = repaid / monthsN;
-    if (emi <= 0) continue;
+  const ownerPrincipal = opts.principalPerMonth ?? 0;
+  const ownerCommitted = opts.committedPerMonth ?? 0;
+  if (ownerPrincipal > 0) {
     for (let mo = 0; mo <= Math.ceil(W / 4.3); mo++) {
       const date = `${addMonths(monthOf(asOf), mo)}-05`;
-      if (date > asOf && daysBetween(asOf, date) <= W * 7) place(date, emi, 'outDebt');
+      if (date > asOf && daysBetween(asOf, date) <= W * 7) place(date, ownerPrincipal, 'outDebt');
+    }
+  } else {
+    for (const l of bs.lines.longTermBorrowings ?? []) {
+      const repaid = Math.max(0, ix.movement(l.ledger, from, to));
+      const emi = repaid / monthsN;
+      if (emi <= 0) continue;
+      for (let mo = 0; mo <= Math.ceil(W / 4.3); mo++) {
+        const date = `${addMonths(monthOf(asOf), mo)}-05`;
+        if (date > asOf && daysBetween(asOf, date) <= W * 7) place(date, emi, 'outDebt');
+      }
+    }
+  }
+  if (ownerCommitted > 0) {
+    for (let mo = 0; mo <= Math.ceil(W / 4.3); mo++) {
+      const date = `${addMonths(monthOf(asOf), mo)}-10`;
+      if (date > asOf && daysBetween(asOf, date) <= W * 7) place(date, ownerCommitted, 'outOther');
     }
   }
 

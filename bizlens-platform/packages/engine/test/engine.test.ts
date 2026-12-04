@@ -125,6 +125,15 @@ describe('forecasts', () => {
     for (const w of c.weeks) { cash += w.net; expect(w.closing).toBeCloseTo(cash, 3); }
     expect(c.minCash).toBeLessThanOrEqual(c.openingCash + 1e-6);
   });
+  it('uses owner-declared principal and committed payments in the 13-week forecast', () => {
+    const base = analyseTally(books, { owner: {} }).bundle.cash13;
+    const withOwner = analyseTally(books, { owner: { principalPerMonth: 10_000_000, committedPerMonth: 10_000_000 } }).bundle.cash13;
+    expect(withOwner.minCash).toBeLessThan(base.minCash);
+    const debtOut = withOwner.weeks.reduce((s, w) => s + w.outDebt, 0);
+    const otherOut = withOwner.weeks.reduce((s, w) => s + w.outOther, 0);
+    expect(debtOut).toBeGreaterThan(0);
+    expect(otherOut).toBeGreaterThan(0);
+  });
   it('series forecast stays within its bands and uses seasonality only with 24+ months', () => {
     const f = forecastSeries(Array.from({ length: 30 }, (_, i) => 100 + i + 20 * Math.sin((i / 12) * 2 * Math.PI)), 6);
     expect(f.method).toContain('seasonal');
@@ -156,6 +165,13 @@ describe('simulator', () => {
     const r = simulate(base, [{ type: 'loan', amount: 500000, ratePct: 12, tenureMonths: 24, startMonth: 1, purpose: 'cash' }]);
     expect(r.summary.debtEnd.scenario).toBeGreaterThan(0);
     expect(r.summary.cashEnd.scenario).toBeGreaterThan(r.summary.cashEnd.baseline - 500000);
+  });
+  it('does not double-count interest on a new loan and caps principal so debt stays non-negative', () => {
+    const b = { ...base, debt: 0, principalPerMonth: 0, cash: 100000 };
+    const p = project(b, [{ type: 'loan', amount: 120000, ratePct: 12, tenureMonths: 12, startMonth: 1, purpose: 'cash' }], 12);
+    expect(p.interest[0]).toBeCloseTo(1200, 2);
+    expect(p.interest[1]).toBeCloseTo(1105.38, 2);
+    expect(p.debt.every((d) => d >= -1e-6)).toBe(true);
   });
   it('stress test is reproducible and ordered', () => {
     const a = stressTest(base, { sales: bundle.monthly.sales }, { runs: 500, seed: 7 });

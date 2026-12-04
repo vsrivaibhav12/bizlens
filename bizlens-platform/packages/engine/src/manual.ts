@@ -44,7 +44,7 @@ export function analyseManual(company: string, periods: ManualPeriod[], thr: Thr
       salesGrowth: prev && prev.sales > 0 ? r.monthly.Rm / prev.sales - 1 : null, score: sc.total, shortfallWeek: null
     };
     prev = m; metricsHistory.push(m);
-    history.push({ label: p.label, periodEnd: p.periodEnd, salesMonthly: r.monthly.Rm, profitMonthly: r.monthly.opProfit, cmPct: r.monthly.cmPct, score: sc.total });
+    history.push({ label: p.label, periodEnd: p.periodEnd, salesMonthly: r.monthly.Rm, profitMonthly: r.totals.actualPL / r.totals.M, cmPct: r.monthly.cmPct, score: sc.total });
   }
   if (errors.length) return { ...empty, errors, periodLabel: latest.label, history, metricsHistory, note: 'Fix the highlighted input errors to see the analysis.' };
   const report = computeReport({ ...latest.inputs, M: latest.months });

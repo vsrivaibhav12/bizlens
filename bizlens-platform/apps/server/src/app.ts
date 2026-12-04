@@ -32,6 +32,7 @@ export function verifySync(v: any, staged: { vouchers: number; ledgers: number; 
   if (v.sourceChanged === true) out.push({ code: 'source-changed', message: 'Tally data changed while it was being read.' });
   if (Array.isArray(v.gaps) && v.gaps.length) out.push({ code: 'coverage-gap', message: `${v.gaps.length} date range(s) could not be read from Tally.` });
   if (staged.ledgers === 0 || staged.groups === 0) out.push({ code: 'masters-missing', message: 'Ledger or group masters are missing.' });
+  if (Number(v.unidentified) > 0) out.push({ code: 'unidentifiable-vouchers', message: `${v.unidentified} voucher(s) could not be identified and were skipped. A complete, verifiable sync is required.` });
   return out;
 }
 async function clearStage(db: Db, cid: number) {
@@ -109,6 +110,16 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     if (!u || !verifyPassword(String(b.password ?? ''), u.pw_hash)) { noteFail(key); throw fail(401, 'Wrong email or password.'); }
     attempts.delete(key);
     return { token: signToken({ uid: u.id, org: u.org_id, role: u.role }), user: { id: u.id, name: u.name, email: u.email, role: u.role } };
+  });
+  app.get('/api/auth/dev-login', async (req) => {
+    if (process.env.BYPASS_AUTH !== '1') throw fail(404, 'Dev login is not enabled.');
+    let u = (await db.query<{ id: number; org_id: number; role: string }>('SELECT id, org_id, role FROM users ORDER BY id LIMIT 1'))[0];
+    if (!u) {
+      const org = (await db.query<{ id: number }>("INSERT INTO orgs (name) VALUES ('Local Dev') RETURNING id"))[0];
+      u = (await db.query<{ id: number; org_id: number; role: string }>("INSERT INTO users (org_id, email, name, role, pw_hash) VALUES ($1,$2,$3,'admin',$4) RETURNING id, org_id, role", [org.id, 'dev@bizlens.local', 'Local Admin', hashPassword('bizlens123')]))[0];
+    }
+    const tokenUser: TokenUser = { uid: u.id, org: u.org_id, role: u.role as TokenUser['role'] };
+    return { token: signToken(tokenUser), user: { id: u.id, name: 'Local Admin', email: 'dev@bizlens.local', role: u.role } };
   });
   app.get('/api/me', { preHandler: authUser }, async (req) => {
     const u = (await db.query<any>('SELECT u.id, u.name, u.email, u.role, o.name AS org FROM users u JOIN orgs o ON o.id=u.org_id WHERE u.id=$1', [req.user!.uid]))[0];
@@ -379,7 +390,7 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
   app.get('/api/companies/:id/home', { preHandler: authUser }, async (req) => {
     const c = await companyFor(req);
     if (c.source === 'manual') { const h = manualHome(await manualNow(c)); return h ? { mode: 'manual', home: h } : { mode: 'manual', empty: true }; }
-    const e = await getAnalysis(db, c);
+    const e = await getAnalysis(db, c, rangeOf(req));
     if (!e) return { mode: 'tally', empty: true };
     const first = (await goalRows(c.id)).find((g: any) => g.status === 'active');
     const gp = first ? goalProgress(goalDef(first), e.bundle, e.bundle.to) : null;
@@ -388,7 +399,7 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
   });
   app.get('/api/companies/:id/goals', { preHandler: authUser }, async (req) => {
     const c = await companyFor(req);
-    const e = c.source === 'tally' ? await getAnalysis(db, c) : null;
+    const e = c.source === 'tally' ? await getAnalysis(db, c, rangeOf(req)) : null;
     if (!e) return { types: GOAL_TYPES, goals: [] };
     const base = baseFromOwner(e.bundle.report, e.bundle.owner);
     return { types: GOAL_TYPES, goals: (await goalRows(c.id)).map((g: any) => ({ id: g.id, type: g.type, state: g.status, note: g.note, plan: g.plan, dueBy: g.due_by, startedOn: g.started_on, ...goalProgress(goalDef(g), e.bundle, e.bundle.to, base) })) };
@@ -475,10 +486,38 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     return { base: baseFromOwner(e.bundle.report, e.bundle.owner, e.bundle.loan.principalPerMonth), salesHistory: e.bundle.ownerMonthly.sales };
   };
   const decisions = (b: any): Decision[] => (Array.isArray(b?.decisions) ? b.decisions : []).filter((d: any) => d && typeof d.type === 'string').slice(0, 12);
-  app.post('/api/companies/:id/simulate', { preHandler: authUser }, async (req) => { const c = await companyFor(req); const { base } = await simBase(c); return simulate(base, decisions(req.body), 12); });
+  const validDecision = (d: any) => {
+    if (!d || typeof d.type !== 'string') return false;
+    const n = (v: unknown, min: number, max: number) => { const x = Number(v); return Number.isFinite(x) && x >= min && x <= max; };
+    const int = (v: unknown, min: number, max: number) => { const x = Number(v); return Number.isFinite(x) && Number.isInteger(x) && x >= min && x <= max; };
+    const start = (d: any) => int(d.startMonth, 1, 12);
+    switch (d.type) {
+      case 'hire': return int(d.count, 1, 10000) && n(d.costPerMonth, 0, 1e12) && start(d);
+      case 'loan': return n(d.amount, 1, 1e12) && n(d.ratePct, 0, 100) && int(d.tenureMonths, 1, 360) && start(d) && ['cash', 'capex'].includes(d.purpose);
+      case 'earlyDiscount': return n(d.discountPct, 0, 100) && n(d.uptakePct, 0, 100) && int(d.daysAccelerated, 1, 180) && start(d);
+      case 'price': return n(d.pricePct, -100, 100) && n(d.volumeLossPct, 0, 100) && start(d);
+      case 'loseCustomer': return n(d.sharePct, 0, 100) && start(d);
+      case 'capex': return n(d.amount, 1, 1e12) && int(d.lifeMonths, 1, 600) && start(d);
+      case 'costCut': return n(d.pct, 0, 100) && ['fixed', 'variable'].includes(d.on) && start(d);
+      case 'growth': return n(d.salesPct, -100, 1000) && start(d);
+      case 'supplierCost': return n(d.pct, -100, 100) && start(d);
+      case 'mix': return n(d.marginPts, -100, 100) && start(d);
+      case 'stockCut': return n(d.amount, 1, 1e12) && int(d.months, 1, 12) && start(d);
+      case 'repay': return n(d.amount, 1, 1e12) && start(d);
+      default: return false;
+    }
+  };
+  const validatedDecisions = (b: any): Decision[] => {
+    const list = decisions(b);
+    if (!list.every(validDecision)) throw fail(400, 'One or more decisions are invalid.');
+    return list as Decision[];
+  };
+  app.post('/api/companies/:id/simulate', { preHandler: authUser }, async (req) => { const c = await companyFor(req); const { base } = await simBase(c); return simulate(base, validatedDecisions(req.body), 12); });
   app.post('/api/companies/:id/stress', { preHandler: authUser }, async (req) => {
     const c = await companyFor(req); const { base, salesHistory } = await simBase(c);
-    return stressTest(base, { sales: salesHistory }, { runs: 2000, shock: Math.min(3, Math.max(0.2, Number((req.body as any)?.shock) || 1)), decisions: decisions(req.body) });
+    const b = req.body as any;
+    const shock = Math.min(3, Math.max(0.2, Number(b?.shock) || 1));
+    return stressTest(base, { sales: salesHistory }, { runs: 2000, shock, decisions: validatedDecisions(req.body) });
   });
   app.post('/api/companies/:id/goal', { preHandler: authUser }, async (req) => {
     const c = await companyFor(req); const { base, salesHistory } = await simBase(c);
@@ -532,6 +571,9 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     const c = await companyFor(req);
     await db.query('DELETE FROM manual_periods WHERE id=$1 AND company_id=$2', [Number((req.params as any).pid), c.id]);
     await db.query('UPDATE companies SET data_version=data_version+1 WHERE id=$1', [c.id]);
+    forget(c.id);
+    const m = await manualNow((await getCompany(db, c.id))!);
+    await storeManualSnapshots(db, c, m.metricsHistory);
     return { ok: true };
   });
 

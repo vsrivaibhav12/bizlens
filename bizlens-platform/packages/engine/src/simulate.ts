@@ -68,8 +68,10 @@ export function project(base: SimBase, decisions: Decision[], horizon = 12, shoc
   const loans = decisions.filter((d): d is Extract<Decision, { type: 'loan' }> => d.type === 'loan');
   const loanBal = loans.map(() => 0);
   for (let t = 1; t <= horizon; t++) {
-    let volume = shock?.level[t - 1] ?? 1, price = 1, fixed = base.FCm, vcRatio = clamp(base.vcRatio + (shock?.vc[t - 1] ?? 0), 0.05, 1.5), dso = base.dso, dep = base.depreciationM, extraInterest = 0, discountCost = 0, capexOut = 0, drawIn = 0, principal = base.principalPerMonth ?? 0;
+    let volume = shock?.level[t - 1] ?? 1, price = 1, fixed = base.FCm, vcRatio = clamp(base.vcRatio + (shock?.vc[t - 1] ?? 0), 0.05, 1.5), dso = base.dso, dep = base.depreciationM, extraInterest = 0, discountCost = 0, capexOut = 0, drawIn = 0, principal = 0;
     let revenueLift = 0, stockRelease = 0, repayNow = 0;
+    const basePrincipal = Math.min(base.principalPerMonth ?? 0, Math.max(0, debt));
+    principal = basePrincipal;
     for (const d of decisions) {
       if (t < d.startMonth) continue;
       switch (d.type) {
@@ -89,6 +91,9 @@ export function project(base: SimBase, decisions: Decision[], horizon = 12, shoc
     }
     loans.forEach((l, i) => {
       if (t === l.startMonth) { loanBal[i] = l.amount; drawIn += l.amount; if (l.purpose === 'capex') capexOut += l.amount; }
+    });
+    const totalLoanBal = sum(loanBal);
+    loans.forEach((l, i) => {
       if (t >= l.startMonth && loanBal[i] > 0) {
         const pay = emi(l.amount, l.ratePct / 100, l.tenureMonths);
         const intr = loanBal[i] * (l.ratePct / 100 / 12);
@@ -99,7 +104,7 @@ export function project(base: SimBase, decisions: Decision[], horizon = 12, shoc
     });
     const sales = base.Rm * volume * price * (1 + revenueLift / 100) * (1 - discountCost);
     const variable = base.Rm * volume * (1 + revenueLift / 100) * vcRatio;
-    const interest = debt * (base.debtRate / 12) + extraInterest;
+    const interest = Math.max(0, debt - totalLoanBal) * (base.debtRate / 12) + extraInterest;
     const otherInc = base.otherIncomeM ?? 0;
     const pbt = sales - variable - fixed - dep - interest + otherInc;
     const tax = pbt > 0 ? pbt * (base.taxRate ?? 0) : 0;
