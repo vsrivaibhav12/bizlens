@@ -5,9 +5,6 @@ import { dateLabel, inr, inrFull, isNum } from './fmt';
 export function Card({ title, right, children, className = '' }: { title?: ReactNode; right?: ReactNode; children: ReactNode; className?: string }) {
   return <section className={`card ${className}`}>{(title || right) && <header><h3>{title}</h3>{right}</header>}{children}</section>;
 }
-export function Stat({ label, value, sub, tone = '' }: { label: string; value: ReactNode; sub?: ReactNode; tone?: string }) {
-  return <div className={`stat ${tone}`}><div className="l">{label}</div><div className="v">{value}</div>{sub && <div className="s">{sub}</div>}</div>;
-}
 export const Badge = ({ tone = '', children }: { tone?: string; children: ReactNode }) => <span className={`badge ${tone}`}>{children}</span>;
 export const Notice = ({ tone = '', children }: { tone?: string; children: ReactNode }) => <div className={`notice ${tone}`}>{children}</div>;
 export const Empty = ({ children }: { children: ReactNode }) => <div className="empty">{children}</div>;
@@ -109,14 +106,4 @@ function VoucherTrace({ companyId, id }: { companyId: number; id: string }) {
       {data.inventory.map((l: any, i: number) => <tr key={i}><td>{l.item}</td><td className="r">{l.qty} {l.unit ?? ''}</td><td className="r">{inrFull(l.rate)}</td><td className="r">{inrFull(l.amount)}</td></tr>)}
     </tbody></table>}
   </div>;
-}
-
-/** A figure the user can click to see where it came from. */
-export function Traced({ ledger, figure, label, children }: { ledger?: string; figure?: string; label?: string; children: ReactNode }) {
-  const t = useTrace();
-  return <button className="link traced" onClick={() => (ledger ? t.ledger(ledger) : figure && t.figure(figure, label))}>{children}</button>;
-}
-
-export function NumInput({ value, onChange, ...rest }: { value: string; onChange: (v: string) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
-  return <input inputMode="decimal" {...rest} value={value} onChange={(e) => onChange(e.target.value)} />;
 }

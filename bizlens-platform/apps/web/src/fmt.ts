@@ -30,9 +30,6 @@ export const ago = (iso: string | null | undefined) => {
   return `${Math.round(m / 1440)} d ago`;
 };
 
-export const toneOf = (level: string | undefined) =>
-  level === 'good' || level === 'strong' || level === 'green' ? 'good' : level === 'bad' || level === 'critical' || level === 'red' ? 'bad' : level === 'warn' || level === 'watch' || level === 'amber' ? 'warn' : 'neutral';
-
 /** parse user typing like "12,50,000" */
 export const parseNum = (s: string) => { const n = Number(String(s).replace(/,/g, '').trim()); return Number.isFinite(n) ? n : 0; };
 export const typeInr = (s: string) => {

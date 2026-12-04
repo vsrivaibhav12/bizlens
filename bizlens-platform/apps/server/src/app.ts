@@ -8,7 +8,7 @@ import {
 import { buildZip } from './zip.ts';
 import type { Db } from './db.ts';
 import { hashPassword, hashToken, newAgentToken, newPairingCode, signToken, verifyPassword, verifyToken, type TokenUser } from './auth.ts';
-import { forget, getAnalysis, getCompany, loadBudgets, loadManualPeriods, loadOverrides, refreshSnapshots, storeManualSnapshots, type CompanyRow } from './repo.ts';
+import { forget, getAnalysis, getCompany, loadBudgets, loadManualPeriods, refreshSnapshots, storeManualSnapshots, type CompanyRow } from './repo.ts';
 
 declare module 'fastify' { interface FastifyRequest { user?: TokenUser; agentCompany?: number } }
 
@@ -111,7 +111,7 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     attempts.delete(key);
     return { token: signToken({ uid: u.id, org: u.org_id, role: u.role }), user: { id: u.id, name: u.name, email: u.email, role: u.role } };
   });
-  app.get('/api/auth/dev-login', async (req) => {
+  app.get('/api/auth/dev-login', async () => {
     if (process.env.BYPASS_AUTH !== '1') throw fail(404, 'Dev login is not enabled.');
     let u = (await db.query<{ id: number; org_id: number; role: string }>('SELECT id, org_id, role FROM users ORDER BY id LIMIT 1'))[0];
     if (!u) {

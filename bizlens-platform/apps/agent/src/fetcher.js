@@ -68,18 +68,6 @@ export async function fetchCompanies(ctx) {
   return { schemaVersion: '1.0', data: rows, report: ctx.report };
 }
 
-export async function runQuickCheck(ctx) {
-  checkCancelled(ctx);
-  const { rows, response } = await collect(ctx, requests.companyListRequest(), ['COMPANY'], translateCompany);
-  if (rows.length === 0) {
-    return { ok: false, reason: 'no_company', message: 'Tally is responding, but no company is open in TallyPrime.', companies: 0, openCompanies: [], bytes: response.bytes };
-  }
-  // Keep only the small, non-accounting company context needed by the status window.
-  // This remains transient in-memory health state; no company data is written to disk.
-  const openCompanies = rows.map(({ name, startDate, endDate }) => ({ name, startDate, endDate }));
-  return { ok: true, reason: 'healthy', message: 'Connector can communicate with Tally and translate its company response.', companies: rows.length, openCompanies, bytes: response.bytes };
-}
-
 async function censusWindow(ctx, from, to, counters, byDate, ids, successfulWindows) {
   checkCancelled(ctx);
   const request = requests.censusRequest({ company: ctx.company, from, to });

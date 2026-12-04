@@ -1,5 +1,5 @@
 import { BooksIndex, type Kind } from './books.ts';
-import { monthOf, monthRange, round } from './util.ts';
+import { monthOf, monthRange } from './util.ts';
 
 export interface PLLine { ledger: string; amount: number; kind: Kind }
 
@@ -77,4 +77,3 @@ export function monthlyPL(ix: BooksIndex, from: string, to: string): MonthlyPL {
   return { months, sales, purchases, directExp, indirectExp, indirectInc, result, byLedger };
 }
 
-export const plSummaryRounded = (pl: PL) => ({ ...pl, revenue: round(pl.revenue), netProfit: round(pl.netProfit) });

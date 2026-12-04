@@ -181,11 +181,3 @@ export class ChunkDecoder {
   }
   flush() { return this.dec ? this.dec.decode() : ''; }
 }
-
-// Convenience for small documents (tests, small lists).
-export function parseAll(xml, records) {
-  const out = [];
-  const s = new XmlStream({ records, onRecord: (n) => out.push(n) });
-  s.write(xml); s.end();
-  return out;
-}

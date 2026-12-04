@@ -1,5 +1,5 @@
 import { BooksIndex } from './books.ts';
-import { addDays, clamp, daysBetween, fmtInr, mean, round, sum } from './util.ts';
+import { addDays, clamp, daysBetween, fmtInr, round, sum } from './util.ts';
 import type { Finding, InventoryLine } from './types.ts';
 
 interface Invoice { closedOn?: string; credit?: number; id: string; date: string; ref: string; gross: number; net: number; open: number; lines: InventoryLine[] }
@@ -202,7 +202,6 @@ export function analyseCustomers(ix: BooksIndex, from: string, to: string, opts:
   };
 }
 
-export const meanOf = mean;
 
 export interface CollectionBucket { minOverdue: number; n: number; collected: number; p: number | null; low: number | null }
 const wilsonLow = (k: number, n: number, z = 1.28) => {

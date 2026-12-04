@@ -25,7 +25,6 @@ const GROUP_KIND: Record<string, Kind> = {
 };
 
 export const PL_KINDS: Kind[] = ['sales', 'purchase', 'direct_exp', 'indirect_exp', 'direct_inc', 'indirect_inc'];
-export const EXPENSE_KINDS: Kind[] = ['purchase', 'direct_exp', 'indirect_exp'];
 
 export const fyStartOf = (iso: string): string => {
   const y = Number(iso.slice(0, 4));
