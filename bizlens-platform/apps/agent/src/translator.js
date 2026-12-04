@@ -201,14 +201,16 @@ export function translateVoucher(node) {
 // A debit closing balance means the client owes the firm; a credit balance is an advance or credit.
 export function translatePendingBill(node) {
   const billDate = isoDate(node.val('BILLDATE'));
+  const billDueDate = isoDate(node.val('BILLDUEDATE'));
   const days = /(\d+)\s*Day/i.exec(node.val('BILLCREDITPERIOD') ?? '');
   const creditPeriodDays = days ? Number(days[1]) : null;
+  const dueDate = billDueDate ?? (billDate && creditPeriodDays !== null ? addDays(billDate, creditPeriodDays) : billDate);
   return {
     ledgerName: clean(node.val('PARENT')),
     reference: clean(node.val('NAME')) ?? nameOf(node),
     billDate,
     creditPeriodDays,
-    dueDate: billDate && creditPeriodDays !== null ? addDays(billDate, creditPeriodDays) : billDate,
+    dueDate,
     isAdvance: boolOrNull(node.val('ISADVANCE')),
     openingBalance: balance(node.val('OPENINGBALANCE')),
     closingBalance: balance(node.val('CLOSINGBALANCE'))

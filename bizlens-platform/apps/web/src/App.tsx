@@ -22,7 +22,9 @@ export function App() {
   useEffect(() => {
     const out = () => { setMe(null); setState('out'); };
     window.addEventListener('bl-logout', out);
-    if (getToken()) api('/api/me').then((m) => { setMe(m); setState('in'); }, () => { setToken(null); setState('out'); });
+    const boot = () => api('/api/me').then((m) => { setMe(m); setState('in'); }, () => { setToken(null); setState('out'); });
+    if (getToken()) boot();
+    else api('/api/auth/dev-login').then((r) => { setToken(r.token); boot(); }, () => setState('out'));
     return () => window.removeEventListener('bl-logout', out);
   }, []);
 

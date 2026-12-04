@@ -32,8 +32,8 @@ export async function loadBooks(db: Db, c: CompanyRow): Promise<Books | null> {
 }
 
 export async function loadOverrides(db: Db, companyId: number): Promise<ClassOverride[]> {
-  const rows = await db.query<{ ledger: string; cls: string; var_share: number | null }>('SELECT ledger, cls, var_share FROM cost_class WHERE company_id=$1', [companyId]);
-  return rows.map((r) => ({ ledger: r.ledger, cls: r.cls as ClassOverride['cls'], varShare: r.var_share ?? undefined }));
+  const rows = await db.query<{ ledger: string; cls: string; var_share: number | null; tags: string[] | null }>('SELECT ledger, cls, var_share, tags FROM cost_class WHERE company_id=$1', [companyId]);
+  return rows.map((r) => ({ ledger: r.ledger, cls: r.cls as ClassOverride['cls'], varShare: r.var_share ?? undefined, tags: (r.tags ?? undefined) as ClassOverride['tags'] }));
 }
 
 export async function loadBudgets(db: Db, companyId: number): Promise<BudgetLine[]> {
@@ -60,13 +60,13 @@ export function forget(companyId: number) { for (const k of [...cache.keys()]) i
 
 export async function getAnalysis(db: Db, c: CompanyRow, range?: { from?: string; to?: string }): Promise<CacheEntry | null> {
   const [overrides] = await Promise.all([loadOverrides(db, c.id)]);
-  const ovKey = JSON.stringify(overrides) + JSON.stringify(c.settings?.bank ?? {}) + (range?.from ?? '') + (range?.to ?? '');
+  const ovKey = JSON.stringify(overrides) + JSON.stringify(c.settings?.bank ?? {}) + JSON.stringify(c.settings?.owner ?? {}) + (range?.from ?? '') + (range?.to ?? '');
   const key = cacheKey(c, ovKey);
   const hit = cached(key);
   if (hit) return hit;
   const books = await loadBooks(db, c);
   if (!books) return null;
-  const { ix, bundle } = analyseTally(books, { from: range?.from, to: range?.to, overrides, bank: c.settings?.bank });
+  const { ix, bundle } = analyseTally(books, { from: range?.from, to: range?.to, overrides, bank: c.settings?.bank, owner: c.settings?.owner });
   const e = { ix, bundle, books };
   remember(key, e);
   return e;

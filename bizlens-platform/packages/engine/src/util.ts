@@ -31,6 +31,12 @@ export function monthRange(fromYm: string, toYm: string): string[] {
 export function monthEnd(ym: string): string {
   return addDays(`${addMonths(ym, 1)}-01`, -1);
 }
+/** Length of a period in months, counting a part-month fractionally (a full financial year is exactly 12). */
+export function monthsExact(from: string, to: string): number {
+  const x = (daysBetween(from, to) + 1) / 30.4375;
+  const r = Math.round(x);
+  return Math.max(0.05, Math.abs(x - r) < 0.06 ? r : Math.round(x * 100) / 100);
+}
 export function monthsInPeriod(from: string, to: string): number {
   return Math.max(1, monthRange(monthOf(from), monthOf(to)).length);
 }

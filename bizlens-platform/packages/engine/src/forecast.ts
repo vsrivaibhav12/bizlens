@@ -1,8 +1,9 @@
 import { BooksIndex } from './books.ts';
 import { computeBS } from './bs.ts';
-import { analyseCustomers } from './customers.ts';
+import { analyseCustomers, collectionCurve, type CollectionBucket } from './customers.ts';
 import { classifyCosts, splitCosts } from './classify.ts';
 import { monthlyPL } from './pl.ts';
+import type { OwnerModel } from './owner.ts';
 import { addDays, addMonths, clamp, daysBetween, fmtInr, mean, monthEnd, monthOf, monthRange, ols, std, sum } from './util.ts';
 import type { ClassOverride, Finding } from './types.ts';
 
@@ -52,7 +53,7 @@ export interface Forecast12 {
   findings: Finding[];
 }
 
-export function forecast12(ix: BooksIndex, from: string, to: string, overrides: ClassOverride[] = []): Forecast12 {
+export function forecast12(ix: BooksIndex, from: string, to: string, overrides: ClassOverride[] = [], owner?: OwnerModel): Forecast12 {
   const mp = monthlyPL(ix, from, to);
   const cls = classifyCosts(ix, from, to, overrides);
   const split = splitCosts(cls, ix, from, to);
@@ -71,7 +72,11 @@ export function forecast12(ix: BooksIndex, from: string, to: string, overrides: 
   const sales = forecastSeries(mp.sales, 12);
   const clampLow = (a: number[]) => a.map((v) => Math.max(0, v));
   sales.point = clampLow(sales.point); sales.low = clampLow(sales.low); sales.high = clampLow(sales.high);
-  const prof = (s: number) => s * (1 - vcRatio) - recentFixed;
+  const taxRate = owner && owner.profitBeforeTax > 0 ? owner.tax / owner.profitBeforeTax : 0;
+  const otherM = owner ? owner.otherIncome / owner.months : 0;
+  const prof = owner
+    ? (s: number) => { const pbt = s * owner.contributionMargin - owner.perMonth.fixed + otherM; return pbt > 0 ? pbt * (1 - taxRate) : pbt; }
+    : (s: number) => s * (1 - vcRatio) - recentFixed;
   const profit: SeriesForecast = { point: sales.point.map(prof), low: sales.low.map(prof), high: sales.high.map(prof), method: sales.method };
   const lastMonth = mp.months[mp.months.length - 1];
   const months = Array.from({ length: 12 }, (_, i) => addMonths(lastMonth, i + 1));
@@ -122,7 +127,7 @@ export function forecast12(ix: BooksIndex, from: string, to: string, overrides: 
 export interface WeekRow {
   week: number; start: string; end: string; opening: number;
   inflowExisting: number; inflowNew: number;
-  outSuppliersExisting: number; outSuppliersNew: number; outFixed: number; outTaxes: number; outDebt: number;
+  outSuppliersExisting: number; outSuppliersNew: number; outFixed: number; outTaxes: number; outDebt: number; outOther: number;
   net: number; closing: number;
 }
 export interface Cash13 {
@@ -130,9 +135,25 @@ export interface Cash13 {
   minCash: number; minWeek: number; firstShortfallWeek: number | null;
   collectionsAtRisk: number; topCollectionRisks: { customer: string; amount: number; expected: string; probability: number }[];
   assumptions: string[]; findings: Finding[];
+  /** how collection probabilities were set: from this business's own history, or a stated default */
+  collectionBasis: { curve: CollectionBucket[]; usedDefault: boolean };
+  /** same plan under tougher assumptions: slower payers, lower collection odds, 10% lower sales */
+  conservative?: { weeks: { week: number; closing: number }[]; minCash: number; minWeek: number; firstShortfallWeek: number | null; assumptions: string[] };
+}
+export interface Cash13Options { weeks?: number; minCashBuffer?: number; plannedCapex?: { week: number; amount: number; label?: string }[]; drawingsPerMonth?: number; principalPerMonth?: number; committedPerMonth?: number }
+
+export function cashForecast13(ix: BooksIndex, from: string, to: string, overrides: ClassOverride[] = [], opts: Cash13Options = {}): Cash13 {
+  const base = build13(ix, from, to, overrides, opts, 'base');
+  const c = build13(ix, from, to, overrides, opts, 'conservative');
+  base.conservative = { weeks: c.weeks.map((w) => ({ week: w.week, closing: w.closing })), minCash: c.minCash, minWeek: c.minWeek, firstShortfallWeek: c.firstShortfallWeek, assumptions: [
+    'Customers pay 15 days later than their own history',
+    'Overdue bills are collected at the lower end of what history supports',
+    'New sales are 10% below the recent run-rate'
+  ] };
+  return base;
 }
 
-export function cashForecast13(ix: BooksIndex, from: string, to: string, overrides: ClassOverride[] = [], opts: { weeks?: number; minCashBuffer?: number } = {}): Cash13 {
+function build13(ix: BooksIndex, from: string, to: string, overrides: ClassOverride[], opts: Cash13Options, scen: 'base' | 'conservative'): Cash13 {
   const W = opts.weeks ?? 13;
   const { books } = ix;
   const asOf = books.asOf;
@@ -144,28 +165,38 @@ export function cashForecast13(ix: BooksIndex, from: string, to: string, overrid
   const mp = monthlyPL(ix, from, to);
   const cls = classifyCosts(ix, from, to, overrides);
   const salesF = forecastSeries(mp.sales, 4);
-  const monthlySales = Math.max(0, mean(salesF.point.slice(0, 3)));
+  const monthlySales = Math.max(0, mean(salesF.point.slice(0, 3))) * (scen === 'conservative' ? 0.9 : 1);
   const salesTot = sum(mp.sales);
   const split = splitCosts(cls, ix, from, to);
   const vcRatio = salesTot > 0 ? clamp(split.variable / salesTot, 0, 1.2) : 0.7;
-  const weeks: WeekRow[] = Array.from({ length: W }, (_, i) => ({ week: i + 1, start: addDays(asOf, i * 7 + 1), end: addDays(asOf, i * 7 + 7), opening: 0, inflowExisting: 0, inflowNew: 0, outSuppliersExisting: 0, outSuppliersNew: 0, outFixed: 0, outTaxes: 0, outDebt: 0, net: 0, closing: 0 }));
+  const weeks: WeekRow[] = Array.from({ length: W }, (_, i) => ({ week: i + 1, start: addDays(asOf, i * 7 + 1), end: addDays(asOf, i * 7 + 7), opening: 0, inflowExisting: 0, inflowNew: 0, outSuppliersExisting: 0, outSuppliersNew: 0, outFixed: 0, outTaxes: 0, outDebt: 0, outOther: 0, net: 0, closing: 0 }));
   const weekOf = (date: string) => { const d = daysBetween(asOf, date); return d <= 0 ? 0 : Math.min(W + 5, Math.floor((d - 1) / 7)); };
   const place = (date: string, amt: number, field: keyof WeekRow) => { const w = weekOf(date); if (w < W) (weeks[w][field] as number) += amt; };
 
   // existing receivables
   const risks: Cash13['topCollectionRisks'] = [];
   let atRisk = 0;
+  const curve = collectionCurve(cust.outcomes, asOf);
+  const PRIOR = [1, 1, 0.8, 0.6, 0.3]; // used only for buckets with too little history
+  let usedDefault = false;
+  const probFor = (overdueDays: number) => {
+    let i = 0; for (let k = 0; k < curve.length; k++) if (overdueDays >= curve[k].minOverdue) i = k;
+    const b = curve[i];
+    if (b.p == null) { usedDefault = true; return scen === 'conservative' ? Math.max(0, PRIOR[i] - 0.15) : PRIOR[i]; }
+    return scen === 'conservative' ? b.low ?? b.p : b.p;
+  };
   const bills = books.pendingBills.filter((b) => b.amount > 0 && !b.isAdvance);
   const dso = (() => { const days = Math.max(30, daysBetween(from, to)); return salesTot > 0 ? (bs.receivables / salesTot) * days : 30; })();
   if (bills.length) {
     for (const b of bills) {
       const due = b.dueDate ?? addDays(b.billDate ?? asOf, b.creditPeriodDays ?? 30);
-      const lag = lagByCustomer.get(b.ledger) ?? lagAll;
+      const lag = (lagByCustomer.get(b.ledger) ?? lagAll) + (scen === 'conservative' ? 15 : 0);
       let expected = addDays(due, Math.round(lag));
       const overdueDays = daysBetween(due, asOf);
       let prob = 1;
+      const pEmp = overdueDays > 0 ? probFor(overdueDays) : 1;
       if (expected <= asOf) expected = addDays(asOf, 7 + Math.min(35, Math.round(Math.max(0, overdueDays) / 3)));
-      if (overdueDays > 180) prob = 0.3; else if (overdueDays > 90) prob = 0.6; else if (overdueDays > 60) prob = 0.8;
+      prob = overdueDays > 30 ? pEmp : 1;
       place(expected, b.amount * prob, 'inflowExisting');
       if (prob < 1) { atRisk += b.amount * (1 - prob); risks.push({ customer: b.ledger, amount: b.amount, expected, probability: prob }); }
     }
@@ -177,7 +208,7 @@ export function cashForecast13(ix: BooksIndex, from: string, to: string, overrid
   }
   // new sales collected after DSO
   const weeklySales = monthlySales / 4.345;
-  const dsoLag = Math.round(dso);
+  const dsoLag = Math.round(dso) + (scen === 'conservative' ? 15 : 0);
   for (let w = 0; w < W; w++) {
     const saleDate = addDays(asOf, w * 7 + 4);
     place(addDays(saleDate, dsoLag), weeklySales, 'inflowNew');
@@ -197,7 +228,7 @@ export function cashForecast13(ix: BooksIndex, from: string, to: string, overrid
   // fixed costs on their usual day of the month
   const recent = Math.min(3, mp.months.length);
   for (const c of cls) {
-    if (c.cls === 'variable' || c.cls === 'depreciation' || c.cls === 'ignore') continue;
+    if (c.cls === 'variable' || c.cls === 'depreciation' || c.cls === 'ignore' || c.tags.includes('noncash') || c.tags.includes('ignore')) continue;
     const arr = mp.byLedger[c.ledger]; if (!arr) continue;
     const monthly = mean(arr.slice(-recent)) * (c.cls === 'semi' ? 1 - c.varShare : 1);
     if (monthly <= 0) continue;
@@ -206,7 +237,7 @@ export function cashForecast13(ix: BooksIndex, from: string, to: string, overrid
     for (let mo = 0; mo <= Math.ceil(W / 4.3) + 1; mo++) {
       const ym = addMonths(monthOf(asOf), mo);
       const date = `${ym}-${String(clamp(day, 1, 28)).padStart(2, '0')}`;
-      if (date > asOf && daysBetween(asOf, date) <= W * 7) place(date, monthly, c.cls === 'interest' ? 'outDebt' : 'outFixed');
+      if (date > asOf && daysBetween(asOf, date) <= W * 7) place(date, monthly, c.tags.includes('interest') || c.cls === 'interest' ? 'outDebt' : c.tags.includes('tax') ? 'outTaxes' : 'outFixed');
     }
   }
   // GST / duties on the 20th
@@ -214,30 +245,51 @@ export function cashForecast13(ix: BooksIndex, from: string, to: string, overrid
     const date = `${addMonths(monthOf(asOf), mo)}-20`;
     if (date > asOf && daysBetween(asOf, date) <= W * 7) { place(date, mo === 0 ? bs.dutiesTaxes : bs.dutiesTaxes * 0.5, 'outTaxes'); break; }
   }
-  // loan EMIs from history
+  // loan principal + owner commitments
   const monthsN = Math.max(1, mp.months.length);
-  for (const l of bs.lines.longTermBorrowings ?? []) {
-    const repaid = Math.max(0, ix.movement(l.ledger, from, to));
-    const emi = repaid / monthsN;
-    if (emi <= 0) continue;
+  const ownerPrincipal = opts.principalPerMonth ?? 0;
+  const ownerCommitted = opts.committedPerMonth ?? 0;
+  if (ownerPrincipal > 0) {
     for (let mo = 0; mo <= Math.ceil(W / 4.3); mo++) {
       const date = `${addMonths(monthOf(asOf), mo)}-05`;
-      if (date > asOf && daysBetween(asOf, date) <= W * 7) place(date, emi, 'outDebt');
+      if (date > asOf && daysBetween(asOf, date) <= W * 7) place(date, ownerPrincipal, 'outDebt');
+    }
+  } else {
+    for (const l of bs.lines.longTermBorrowings ?? []) {
+      const repaid = Math.max(0, ix.movement(l.ledger, from, to));
+      const emi = repaid / monthsN;
+      if (emi <= 0) continue;
+      for (let mo = 0; mo <= Math.ceil(W / 4.3); mo++) {
+        const date = `${addMonths(monthOf(asOf), mo)}-05`;
+        if (date > asOf && daysBetween(asOf, date) <= W * 7) place(date, emi, 'outDebt');
+      }
+    }
+  }
+  if (ownerCommitted > 0) {
+    for (let mo = 0; mo <= Math.ceil(W / 4.3); mo++) {
+      const date = `${addMonths(monthOf(asOf), mo)}-10`;
+      if (date > asOf && daysBetween(asOf, date) <= W * 7) place(date, ownerCommitted, 'outOther');
     }
   }
 
+  // owner-declared commitments
+  for (const cx of opts.plannedCapex ?? []) if (cx.week >= 1 && cx.week <= W) weeks[cx.week - 1].outOther += cx.amount;
+  if ((opts.drawingsPerMonth ?? 0) > 0) for (let mo = 0; mo <= Math.ceil(W / 4.3); mo++) {
+    const date = `${addMonths(monthOf(asOf), mo)}-10`;
+    if (date > asOf && daysBetween(asOf, date) <= W * 7) place(date, opts.drawingsPerMonth!, 'outOther');
+  }
   let cash = openingCash, minCash = openingCash, minWeek = 0, firstShort: number | null = null;
   const buffer = opts.minCashBuffer ?? 0;
   for (const w of weeks) {
     w.opening = cash;
-    w.net = w.inflowExisting + w.inflowNew - w.outSuppliersExisting - w.outSuppliersNew - w.outFixed - w.outTaxes - w.outDebt;
+    w.net = w.inflowExisting + w.inflowNew - w.outSuppliersExisting - w.outSuppliersNew - w.outFixed - w.outTaxes - w.outDebt - w.outOther;
     cash += w.net; w.closing = cash;
     if (cash < minCash) { minCash = cash; minWeek = w.week; }
     if (firstShort == null && cash < buffer) firstShort = w.week;
   }
   const findings: Finding[] = [];
-  if (firstShort != null) findings.push({ id: 'cash-shortfall', area: 'cash', severity: 'critical', title: `Cash may run short in week ${firstShort}`, impact: Math.max(0, buffer - minCash), detail: `Lowest projected balance ${fmtInr(minCash)} in week ${minWeek}, based on pending bills, customers' actual payment habits and your usual fixed-cost dates.`, action: 'Pull forward collections from the at-risk list or arrange a short-term line now.' });
-  if (atRisk > openingCash * 0.2 && atRisk > 50000) findings.push({ id: 'cash-risk-collections', area: 'cash', severity: 'warning', title: `${fmtInr(atRisk)} of expected collections is doubtful`, impact: atRisk, detail: 'These bills are long overdue and were discounted in the forecast.', action: 'Escalate collection on the listed customers.' });
+  if (firstShort != null) findings.push({ id: 'cash-shortfall', area: 'cash', severity: 'critical', title: `Cash may run short in week ${firstShort}`, impact: Math.max(0, buffer - minCash), detail: `Lowest projected balance ${fmtInr(minCash)} in week ${minWeek}, based on pending bills, customers' actual payment habits and your usual fixed-cost dates.`, action: 'Plan for a short-term funding line, or revisit the timing of large payments and purchases.' });
+  if (atRisk > openingCash * 0.2 && atRisk > 50000) findings.push({ id: 'cash-risk-collections', area: 'cash', severity: 'warning', title: `${fmtInr(atRisk)} of expected collections is doubtful`, impact: atRisk, detail: 'These bills are long overdue and were discounted in the forecast.', action: 'Treat these receipts as uncertain in your cash plan, and review the terms offered to these customers.' });
   return {
     asOf, openingCash, weeks, minCash, minWeek, firstShortfallWeek: firstShort,
     collectionsAtRisk: atRisk, topCollectionRisks: risks.sort((a, b) => b.amount - a.amount).slice(0, 8),
@@ -245,8 +297,10 @@ export function cashForecast13(ix: BooksIndex, from: string, to: string, overrid
       `Existing receivables collected on due date plus each customer's own average delay (${Math.round(lagAll)} days overall)`,
       `New sales at ${fmtInr(monthlySales)}/month, collected after ${dsoLag} days (current DSO)`,
       `Suppliers paid on due date; new purchases at ${(vcRatio * 100).toFixed(0)}% of sales paid after ${Math.round(dpo)} days`,
-      'Fixed costs fall on the day of month they were usually paid; GST/duties on the 20th; loan EMIs from past repayments'
-    ], findings
+      'Fixed costs fall on the day of month they were usually paid; GST/duties on the 20th; loan EMIs from past repayments',
+      usedDefault ? 'Some overdue bills have too little history to estimate collection odds, so a stated default was used for them' : 'Collection odds for overdue bills come from this business’s own payment history',
+      ...((opts.plannedCapex?.length ?? 0) ? ['Planned equipment purchases are included as entered'] : []), ...((opts.drawingsPerMonth ?? 0) > 0 ? ['Owner withdrawals are included as entered'] : [])
+    ], collectionBasis: { curve, usedDefault }, findings
   };
 }
 

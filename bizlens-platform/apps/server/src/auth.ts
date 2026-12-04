@@ -43,4 +43,7 @@ export function verifyToken(t: string): TokenUser | null {
 }
 
 export const newAgentToken = () => 'agt_' + crypto.randomBytes(24).toString('base64url');
+/** Six characters with no 0/O/1/I, easy to read out and type. */
+export const PAIRING_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export const newPairingCode = (): string => Array.from({ length: 6 }, () => PAIRING_ALPHABET[crypto.randomInt(PAIRING_ALPHABET.length)]).join('');
 export const hashToken = (t: string) => crypto.createHash('sha256').update(t).digest('hex');

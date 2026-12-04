@@ -17,7 +17,7 @@ npm run build:web
 npm run demo
 ```
 
-Open http://127.0.0.1:8080 and sign in as `demo@bizlens.test` / `demo-password-1` (client view: `client@bizlens.test`). The demo loads a sample trading company with planted problems (a slow-paying customer, supplier rate creep, a duplicate bill, dead stock), a manual-entry company and five sample peers.
+Open http://127.0.0.1:8080 and sign in as `demo@bizlens.test` / `demo-password-1` (team-member view: `client@bizlens.test`). The demo loads a sample trading company with planted problems (a slow-paying customer, supplier rate creep, a duplicate bill, dead stock) and a manual-entry company.
 
 ## Run for real
 
@@ -33,14 +33,14 @@ npm start              # http://localhost:8080
 | `BIZLENS_DATA_DIR` | where PGlite keeps its files |
 | `ALLOW_SIGNUP=1` | allow further self sign-ups (the first sign-up creates the firm; later ones are closed by default) |
 
-Put the server behind HTTPS (a reverse proxy such as Caddy or nginx) before exposing it. Sign-in tokens are bearer tokens.
+Set `PUBLIC_URL` (the https address people use) so the agent download points at it, and `TRUST_PROXY=1` when a reverse proxy sits in front. Put the server behind HTTPS (a reverse proxy such as Caddy or nginx) before exposing it. Sign-in tokens are bearer tokens.
 
 ## Connect a Tally company
 
-1. Add the company in BizLens (source: TallyPrime) and open **Data & trust → Create a connection key**.
-2. On the PC running TallyPrime: enable the XML/ODBC server (port 9000) and open the company.
-3. In `apps/agent`, copy `settings.example.json` to `settings.json`, paste the key, server URL and the exact Tally company name.
-4. Run `start.bat` (Node 22+). It syncs immediately and then on a schedule; **Sync now** in BizLens requests an immediate refresh. Status page: http://127.0.0.1:4318.
+1. Add the company in BizLens (source: TallyPrime). On the server, run `npm run build:agent-zip` once.
+2. On the PC running TallyPrime: enable the XML server (port 9000) and open your companies.
+3. In BizLens, open **Data & trust → Connect Tally**, download the agent and unzip it on that PC. Open `BizLens Agent.cmd`; a setup page opens in your browser.
+4. In BizLens choose **Create pairing code**, type the code into the setup page next to the company, and press Connect. Repeat for each company. It syncs at once and then on a schedule; **Sync now** in BizLens requests a refresh. Status page: http://127.0.0.1:4318.
 
 The agent only reads from Tally, stores nothing locally, and talks only to your BizLens server and Tally.
 
@@ -55,4 +55,4 @@ npm run typecheck
 
 - Not yet exercised against a live TallyPrime — only against the bundled mock Tally. Expect to tune field mappings on the first real company.
 - The production `pg` path is written but only the embedded PGlite path is tested.
-- Customer payment days use FIFO matching, not Tally bill references.
+- Customer payment days prefer Tally bill references and fall back to FIFO only for receipts without a reference.

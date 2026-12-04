@@ -2,11 +2,12 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  analyseManual, baseFromReport, benchmark, BENCH_METRICS, budgetVsActual, planGoal, simulate, stressTest, traceFigure, traceLedger, traceVoucher,
+  analyseManual, baseFromOwner, buildHome, explainManual, explainTally, currentValue, goalProgress, GOAL_TYPES, manualHome, type GoalDef, toLegacyCls, type CostTag, baseFromReport, benchmark, BENCH_METRICS, budgetVsActual, planGoal, simulate, stressTest, traceFigure, traceItem, traceLedger, traceVoucher,
   type Decision, type FigureKey, type Metrics, DEFAULT_THRESHOLDS
 } from '@bizlens/engine';
+import { buildZip } from './zip.ts';
 import type { Db } from './db.ts';
-import { hashPassword, hashToken, newAgentToken, signToken, verifyPassword, verifyToken, type TokenUser } from './auth.ts';
+import { hashPassword, hashToken, newAgentToken, newPairingCode, signToken, verifyPassword, verifyToken, type TokenUser } from './auth.ts';
 import { forget, getAnalysis, getCompany, loadBudgets, loadManualPeriods, loadOverrides, refreshSnapshots, storeManualSnapshots, type CompanyRow } from './repo.ts';
 
 declare module 'fastify' { interface FastifyRequest { user?: TokenUser; agentCompany?: number } }
@@ -20,8 +21,27 @@ const str = (v: unknown, name: string, max = 200): string => {
 const num = (v: unknown, name: string): number => { const n = Number(v); if (!Number.isFinite(n)) throw fail(400, `${name} must be a number`); return n; };
 const isDate = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
+export interface SyncReason { code: string; message: string }
+/** Pure check of an agent's verification report against what the server staged. Empty list = safe to publish. */
+export function verifySync(v: any, staged: { vouchers: number; ledgers: number; groups: number }): SyncReason[] {
+  const out: SyncReason[] = [];
+  if (!v || typeof v !== 'object') return [{ code: 'no-report', message: 'The agent sent no verification report.' }];
+  if (Number(v.sentVouchers) !== staged.vouchers) out.push({ code: 'upload-incomplete', message: `Upload incomplete: the agent sent ${v.sentVouchers} vouchers but the server holds ${staged.vouchers}.` });
+  if (Number(v.sentLedgers) !== staged.ledgers) out.push({ code: 'upload-incomplete', message: `Upload incomplete: ${v.sentLedgers} ledgers sent, ${staged.ledgers} received.` });
+  if (v.countMatch === false) out.push({ code: 'count-mismatch', message: `Voucher count differs from Tally (Tally reports ${v.tallyCount}, read ${v.sentVouchers}).` });
+  if (v.sourceChanged === true) out.push({ code: 'source-changed', message: 'Tally data changed while it was being read.' });
+  if (Array.isArray(v.gaps) && v.gaps.length) out.push({ code: 'coverage-gap', message: `${v.gaps.length} date range(s) could not be read from Tally.` });
+  if (staged.ledgers === 0 || staged.groups === 0) out.push({ code: 'masters-missing', message: 'Ledger or group masters are missing.' });
+  if (Number(v.unidentified) > 0) out.push({ code: 'unidentifiable-vouchers', message: `${v.unidentified} voucher(s) could not be identified and were skipped. A complete, verifiable sync is required.` });
+  return out;
+}
+async function clearStage(db: Db, cid: number) {
+  for (const tbl of ['ledger_groups', 'ledgers', 'stock_items', 'pending_bills', 'vouchers']) await db.query(`DELETE FROM stage_${tbl} WHERE company_id=$1`, [cid]);
+}
+
 export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<FastifyInstance> {
-  const app = Fastify({ logger: false, bodyLimit: 25 * 1024 * 1024 });
+  // behind a reverse proxy set TRUST_PROXY=1 so each visitor keeps their own address (pairing limits, logs)
+  const app = Fastify({ logger: false, bodyLimit: 25 * 1024 * 1024, trustProxy: process.env.TRUST_PROXY === '1' });
 
   app.addHook('onSend', async (_req, reply) => {
     reply.header('X-Content-Type-Options', 'nosniff');
@@ -47,7 +67,7 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     const h = req.headers.authorization ?? '';
     const t = h.startsWith('Bearer agt_') ? h.slice(7) : '';
     if (!t) throw fail(401, 'Agent token required.');
-    const row = (await db.query<{ company_id: number; id: number }>('SELECT id, company_id FROM agent_tokens WHERE token_hash=$1', [hashToken(t)]))[0];
+    const row = (await db.query<{ company_id: number; id: number }>('SELECT id, company_id FROM agent_tokens WHERE token_hash=$1 AND revoked_at IS NULL', [hashToken(t)]))[0];
     if (!row) throw fail(401, 'Unknown agent token.');
     await db.query('UPDATE agent_tokens SET last_seen=now() WHERE id=$1', [row.id]);
     req.agentCompany = row.company_id;
@@ -63,7 +83,7 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     }
     return c;
   };
-  const staff = (req: FastifyRequest) => { if (req.user!.role === 'client') throw fail(403, 'This action is for your advisor.'); };
+  const staff = (req: FastifyRequest) => { if (req.user!.role === 'client') throw fail(403, 'Admins only.'); };
 
   const attempts = new Map<string, { n: number; until: number }>();
   const tooMany = (k: string) => { const a = attempts.get(k); return !!a && a.n >= 8 && a.until > Date.now(); };
@@ -90,6 +110,16 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     if (!u || !verifyPassword(String(b.password ?? ''), u.pw_hash)) { noteFail(key); throw fail(401, 'Wrong email or password.'); }
     attempts.delete(key);
     return { token: signToken({ uid: u.id, org: u.org_id, role: u.role }), user: { id: u.id, name: u.name, email: u.email, role: u.role } };
+  });
+  app.get('/api/auth/dev-login', async (req) => {
+    if (process.env.BYPASS_AUTH !== '1') throw fail(404, 'Dev login is not enabled.');
+    let u = (await db.query<{ id: number; org_id: number; role: string }>('SELECT id, org_id, role FROM users ORDER BY id LIMIT 1'))[0];
+    if (!u) {
+      const org = (await db.query<{ id: number }>("INSERT INTO orgs (name) VALUES ('Local Dev') RETURNING id"))[0];
+      u = (await db.query<{ id: number; org_id: number; role: string }>("INSERT INTO users (org_id, email, name, role, pw_hash) VALUES ($1,$2,$3,'admin',$4) RETURNING id, org_id, role", [org.id, 'dev@bizlens.local', 'Local Admin', hashPassword('bizlens123')]))[0];
+    }
+    const tokenUser: TokenUser = { uid: u.id, org: u.org_id, role: u.role as TokenUser['role'] };
+    return { token: signToken(tokenUser), user: { id: u.id, name: 'Local Admin', email: 'dev@bizlens.local', role: u.role } };
   });
   app.get('/api/me', { preHandler: authUser }, async (req) => {
     const u = (await db.query<any>('SELECT u.id, u.name, u.email, u.role, o.name AS org FROM users u JOIN orgs o ON o.id=u.org_id WHERE u.id=$1', [req.user!.uid]))[0];
@@ -137,7 +167,7 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
   });
   app.get('/api/companies/:id', { preHandler: authUser }, async (req) => {
     const c = await companyFor(req);
-    const syncs = await db.query('SELECT id, started_at, finished_at, status, mode, window_from, window_to, vouchers, note FROM sync_runs WHERE company_id=$1 ORDER BY id DESC LIMIT 5', [c.id]);
+    const syncs = await db.query('SELECT id, started_at, finished_at, status, mode, window_from, window_to, vouchers, note, reasons, verification FROM sync_runs WHERE company_id=$1 ORDER BY id DESC LIMIT 5', [c.id]);
     const agent = (await db.query<{ last_seen: string | null }>('SELECT max(last_seen) AS last_seen FROM agent_tokens WHERE company_id=$1', [c.id]))[0];
     return { ...c, settings: c.settings, syncs, agentLastSeen: agent?.last_seen ?? null };
   });
@@ -163,15 +193,55 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     return { ok: true };
   });
   app.post('/api/companies/:id/agent-token', { preHandler: authUser }, async (req) => {
-    staff(req);
     const c = await companyFor(req);
     if (c.source !== 'tally') throw fail(400, 'Only Tally companies use the agent.');
     const t = newAgentToken();
     await db.query('INSERT INTO agent_tokens (company_id, token_hash, label) VALUES ($1,$2,$3)', [c.id, hashToken(t), str((req.body as any)?.label ?? 'Office PC', 'label', 60)]);
     return { token: t, note: 'Copy this now — it is shown only once.' };
   });
+  /* ── pairing: a short code shown in BizLens, typed once into the agent's setup page ── */
+  app.post('/api/companies/:id/pairing-code', { preHandler: authUser }, async (req) => {
+    const c = await companyFor(req);
+    if (c.source !== 'tally') throw fail(400, 'Only Tally companies use the agent.');
+    await db.query('DELETE FROM pairing_codes WHERE company_id=$1 AND used_at IS NULL', [c.id]);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const code = newPairingCode();
+      const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+      const clash = await db.query('SELECT 1 FROM pairing_codes WHERE code_hash=$1', [hashToken(code)]);
+      if (clash.length) continue;
+      await db.query('INSERT INTO pairing_codes (company_id, code_hash, expires_at) VALUES ($1,$2,$3)', [c.id, hashToken(code), expiresAt.toISOString()]);
+      return { code, expiresAt: expiresAt.toISOString() };
+    }
+    throw fail(500, 'Could not create a code. Try again.');
+  });
+  const pairFailures = new Map<string, { n: number; until: number }>();
+  app.post('/api/agent/pair', async (req) => {
+    const ip = req.ip, now = Date.now();
+    for (const [k, v] of pairFailures) if (v.until <= now) pairFailures.delete(k);
+    const f = pairFailures.get(ip);
+    if (f && f.until > now && f.n >= 10) throw fail(429, 'Too many wrong codes. Wait 15 minutes and try again.');
+    const b = (req.body ?? {}) as any;
+    const code = String(b.code ?? '').trim().toUpperCase();
+    const tallyCompany = str(b.tallyCompany, 'tallyCompany', 200);
+    const row = code ? (await db.query<{ id: number; company_id: number }>('SELECT id, company_id FROM pairing_codes WHERE code_hash=$1 AND used_at IS NULL AND expires_at > now()', [hashToken(code)]))[0] : undefined;
+    if (!row) {
+      const cur = f && f.until > now ? f : { n: 0, until: now + 15 * 60 * 1000 };
+      pairFailures.set(ip, { n: cur.n + 1, until: cur.until });
+      throw fail(400, 'That code is not valid. Create a new one in BizLens.');
+    }
+    const c = (await getCompany(db, row.company_id))!;
+    if (c.last_sync_at && c.tally_company && c.tally_company !== tallyCompany) throw fail(400, `This BizLens company holds books from ${c.tally_company}. Add a new company for ${tallyCompany}.`);
+    const token = newAgentToken();
+    await db.tx(async (t) => {
+      // claim the code first: of two requests carrying it, only one gets a row
+      if (!(await t.query('UPDATE pairing_codes SET used_at=now() WHERE id=$1 AND used_at IS NULL RETURNING id', [row.id])).length) throw fail(400, 'That code is not valid. Create a new one in BizLens.');
+      const id = (await t.query<{ id: number }>('INSERT INTO agent_tokens (company_id, token_hash, label) VALUES ($1,$2,$3) RETURNING id', [c.id, hashToken(token), 'Paired PC']))[0].id;
+      await t.query('UPDATE agent_tokens SET revoked_at=now() WHERE company_id=$1 AND id<>$2 AND revoked_at IS NULL', [c.id, id]);
+      await t.query('UPDATE companies SET tally_company=$1 WHERE id=$2', [tallyCompany, c.id]);
+    });
+    return { token, companyId: c.id, name: c.name };
+  });
   app.post('/api/companies/:id/sync-request', { preHandler: authUser }, async (req) => {
-    staff(req);
     const c = await companyFor(req);
     await db.query('UPDATE companies SET sync_requested=true WHERE id=$1', [c.id]);
     return { ok: true };
@@ -186,6 +256,8 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     const b = req.body as any;
     if (!isDate(b.from) || !isDate(b.to)) throw fail(400, 'from/to must be YYYY-MM-DD');
     const mode = b.mode === 'window' ? 'window' : 'full';
+    await db.query("UPDATE sync_runs SET status='failed', finished_at=now(), note='Superseded by a newer sync' WHERE company_id=$1 AND status='running'", [req.agentCompany]);
+    await clearStage(db, req.agentCompany!);
     const s = (await db.query<{ id: number }>('INSERT INTO sync_runs (company_id, window_from, window_to, mode) VALUES ($1,$2,$3,$4) RETURNING id', [req.agentCompany, b.from, b.to, mode]))[0];
     await db.query('UPDATE companies SET sync_requested=false WHERE id=$1', [req.agentCompany]);
     return { syncId: s.id };
@@ -212,20 +284,20 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     };
     switch (b.kind) {
       case 'groups':
-        await chunked(4, (r) => [cid, String(r.name), r.parent ?? null, sid], 'INSERT INTO ledger_groups (company_id,name,parent,sync_id) VALUES', 'ON CONFLICT (company_id,name) DO UPDATE SET parent=EXCLUDED.parent, sync_id=EXCLUDED.sync_id');
+        await chunked(4, (r) => [cid, String(r.name), r.parent ?? null, sid], 'INSERT INTO stage_ledger_groups (company_id,name,parent,sync_id) VALUES', 'ON CONFLICT (company_id,name) DO UPDATE SET parent=EXCLUDED.parent, sync_id=EXCLUDED.sync_id');
         break;
       case 'ledgers':
-        await chunked(8, (r) => [cid, String(r.name), String(r.parent ?? ''), Number(r.opening) || 0, r.reportedClosing == null ? null : Number(r.reportedClosing), r.gstin ?? null, r.creditPeriodDays ?? null, sid], 'INSERT INTO ledgers (company_id,name,parent,opening,reported_closing,gstin,credit_period,sync_id) VALUES', 'ON CONFLICT (company_id,name) DO UPDATE SET parent=EXCLUDED.parent, opening=EXCLUDED.opening, reported_closing=EXCLUDED.reported_closing, gstin=EXCLUDED.gstin, credit_period=EXCLUDED.credit_period, sync_id=EXCLUDED.sync_id');
+        await chunked(8, (r) => [cid, String(r.name), String(r.parent ?? ''), Number(r.opening) || 0, r.reportedClosing == null ? null : Number(r.reportedClosing), r.gstin ?? null, r.creditPeriodDays ?? null, sid], 'INSERT INTO stage_ledgers (company_id,name,parent,opening,reported_closing,gstin,credit_period,sync_id) VALUES', 'ON CONFLICT (company_id,name) DO UPDATE SET parent=EXCLUDED.parent, opening=EXCLUDED.opening, reported_closing=EXCLUDED.reported_closing, gstin=EXCLUDED.gstin, credit_period=EXCLUDED.credit_period, sync_id=EXCLUDED.sync_id');
         break;
       case 'vouchers':
-        await chunked(13, (r) => [cid, String(r.id), String(r.date), String(r.type ?? ''), String(r.baseType ?? 'other'), r.number ?? '', r.party ?? null, r.narration ?? '', !!r.cancelled, !!r.optional, JSON.stringify(r.entries ?? []), JSON.stringify(r.inventory ?? []), sid], 'INSERT INTO vouchers (company_id,id,date,type,base_type,number,party,narration,cancelled,optional,entries,inventory,sync_id) VALUES', 'ON CONFLICT (company_id,id) DO UPDATE SET date=EXCLUDED.date,type=EXCLUDED.type,base_type=EXCLUDED.base_type,number=EXCLUDED.number,party=EXCLUDED.party,narration=EXCLUDED.narration,cancelled=EXCLUDED.cancelled,optional=EXCLUDED.optional,entries=EXCLUDED.entries,inventory=EXCLUDED.inventory,sync_id=EXCLUDED.sync_id');
+        await chunked(13, (r) => [cid, String(r.id), String(r.date), String(r.type ?? ''), String(r.baseType ?? 'other'), r.number ?? '', r.party ?? null, r.narration ?? '', !!r.cancelled, !!r.optional, JSON.stringify(r.entries ?? []), JSON.stringify(r.inventory ?? []), sid], 'INSERT INTO stage_vouchers (company_id,id,date,type,base_type,number,party,narration,cancelled,optional,entries,inventory,sync_id) VALUES', 'ON CONFLICT (company_id,id) DO UPDATE SET date=EXCLUDED.date,type=EXCLUDED.type,base_type=EXCLUDED.base_type,number=EXCLUDED.number,party=EXCLUDED.party,narration=EXCLUDED.narration,cancelled=EXCLUDED.cancelled,optional=EXCLUDED.optional,entries=EXCLUDED.entries,inventory=EXCLUDED.inventory,sync_id=EXCLUDED.sync_id');
         await db.query('UPDATE sync_runs SET vouchers=vouchers+$1 WHERE id=$2', [rows.length, sid]);
         break;
       case 'pendingBills':
-        await chunked(9, (r) => [cid, String(r.ledger), String(r.ref ?? ''), r.billDate ?? null, r.dueDate ?? null, r.creditPeriodDays ?? null, Number(r.amount) || 0, !!r.isAdvance, sid], 'INSERT INTO pending_bills (company_id,ledger,ref,bill_date,due_date,credit_days,amount,is_advance,sync_id) VALUES', '');
+        await chunked(9, (r) => [cid, String(r.ledger), String(r.ref ?? ''), r.billDate ?? null, r.dueDate ?? null, r.creditPeriodDays ?? null, Number(r.amount) || 0, !!r.isAdvance, sid], 'INSERT INTO stage_pending_bills (company_id,ledger,ref,bill_date,due_date,credit_days,amount,is_advance,sync_id) VALUES', '');
         break;
       case 'stockItems':
-        await chunked(8, (r) => [cid, String(r.name), r.unit ?? null, Number(r.openingQty) || 0, Number(r.openingValue) || 0, Number(r.closingQty) || 0, Number(r.closingValue) || 0, sid], 'INSERT INTO stock_items (company_id,name,unit,opening_qty,opening_value,closing_qty,closing_value,sync_id) VALUES', 'ON CONFLICT (company_id,name) DO UPDATE SET unit=EXCLUDED.unit,opening_qty=EXCLUDED.opening_qty,opening_value=EXCLUDED.opening_value,closing_qty=EXCLUDED.closing_qty,closing_value=EXCLUDED.closing_value,sync_id=EXCLUDED.sync_id');
+        await chunked(8, (r) => [cid, String(r.name), r.unit ?? null, Number(r.openingQty) || 0, Number(r.openingValue) || 0, Number(r.closingQty) || 0, Number(r.closingValue) || 0, sid], 'INSERT INTO stage_stock_items (company_id,name,unit,opening_qty,opening_value,closing_qty,closing_value,sync_id) VALUES', 'ON CONFLICT (company_id,name) DO UPDATE SET unit=EXCLUDED.unit,opening_qty=EXCLUDED.opening_qty,opening_value=EXCLUDED.opening_value,closing_qty=EXCLUDED.closing_qty,closing_value=EXCLUDED.closing_value,sync_id=EXCLUDED.sync_id');
         break;
       default: throw fail(400, 'Unknown data kind.');
     }
@@ -238,17 +310,33 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     const cid = req.agentCompany!;
     if (!b.ok) {
       await db.query("UPDATE sync_runs SET status='failed', finished_at=now(), note=$1 WHERE id=$2", [String(b.note ?? 'Agent reported failure').slice(0, 500), sid]);
+      await clearStage(db, cid);
       return { ok: true };
+    }
+    // Trust gate: the server checks what it actually received against what the agent says it read.
+    const cnt = async (tbl: string) => Number((await db.query<{ n: string }>(`SELECT count(*) AS n FROM ${tbl} WHERE company_id=$1 AND sync_id=$2`, [cid, sid]))[0].n);
+    const staged = { vouchers: await cnt('stage_vouchers'), ledgers: await cnt('stage_ledgers'), groups: await cnt('stage_ledger_groups') };
+    const reasons = verifySync(b.verification, staged);
+    if (reasons.length) {
+      await db.query("UPDATE sync_runs SET status='rejected', finished_at=now(), note=$1, verification=$2, reasons=$3 WHERE id=$4", ['Not published: ' + reasons.map((r) => r.message).join(' '), JSON.stringify(b.verification ?? null), JSON.stringify(reasons), sid]);
+      await clearStage(db, cid);
+      return { ok: false, rejected: true, reasons };
     }
     await db.tx(async (t) => {
       // masters & pending bills are replaced wholesale; vouchers only inside the synced window
-      for (const tbl of ['ledger_groups', 'ledgers', 'stock_items', 'pending_bills']) await t.query(`DELETE FROM ${tbl} WHERE company_id=$1 AND (sync_id IS NULL OR sync_id<>$2)`, [cid, sid]);
-      await t.query('DELETE FROM vouchers WHERE company_id=$1 AND date>=$2 AND date<=$3 AND (sync_id IS NULL OR sync_id<>$4)', [cid, s.window_from, s.window_to, sid]);
+      for (const tbl of ['ledger_groups', 'ledgers', 'stock_items', 'pending_bills']) {
+        await t.query(`DELETE FROM ${tbl} WHERE company_id=$1`, [cid]);
+        await t.query(`INSERT INTO ${tbl} SELECT * FROM stage_${tbl} WHERE company_id=$1 AND sync_id=$2`, [cid, sid]);
+      }
+      await t.query('DELETE FROM vouchers WHERE company_id=$1 AND date>=$2 AND date<=$3', [cid, s.window_from, s.window_to]);
+      await t.query('DELETE FROM vouchers WHERE company_id=$1 AND id IN (SELECT id FROM stage_vouchers WHERE company_id=$1 AND sync_id=$2)', [cid, sid]);
+      await t.query('INSERT INTO vouchers SELECT * FROM stage_vouchers WHERE company_id=$1 AND sync_id=$2', [cid, sid]);
       const range = (await t.query<{ mn: string; mx: string }>('SELECT min(date) AS mn, max(date) AS mx FROM vouchers WHERE company_id=$1', [cid]))[0];
       const from = s.mode === 'full' ? s.window_from : (await t.query<{ books_from: string | null }>('SELECT books_from FROM companies WHERE id=$1', [cid]))[0].books_from ?? s.window_from;
       const to = s.window_to > (range?.mx ?? '') ? s.window_to : range?.mx ?? s.window_to;
       await t.query('UPDATE companies SET books_from=$1, books_to=$2, as_of=$3, last_sync_at=now(), data_version=data_version+1 WHERE id=$4', [from, to, typeof b.asOf === 'string' && isDate(b.asOf) ? b.asOf : to, cid]);
-      await t.query("UPDATE sync_runs SET status='ok', finished_at=now(), note=$1 WHERE id=$2", [String(b.note ?? '').slice(0, 500), sid]);
+      await t.query("UPDATE sync_runs SET status='ok', finished_at=now(), note=$1, verification=$2 WHERE id=$3", [String(b.note ?? '').slice(0, 500), JSON.stringify(b.verification ?? null), sid]);
+      for (const tbl of ['ledger_groups', 'ledgers', 'stock_items', 'pending_bills', 'vouchers']) await t.query(`DELETE FROM stage_${tbl} WHERE company_id=$1`, [cid]);
     });
     forget(cid);
     const c = (await getCompany(db, cid))!;
@@ -271,12 +359,87 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     return { mode: 'tally', ...e.bundle };
   });
 
+  /* ── plain-language explanation of each owner page ── */
+  app.get('/api/companies/:id/story', { preHandler: authUser }, async (req) => {
+    const c = await companyFor(req);
+    const thr = { ...DEFAULT_THRESHOLDS, ...(c.settings?.thresholds ?? {}) };
+    if (c.source === 'manual') { const pages = explainManual(await manualNow(c)); return Object.keys(pages).length ? { mode: 'manual', pages } : { mode: 'manual', empty: true }; }
+    const e = await getAnalysis(db, c, rangeOf(req));
+    if (!e) return { mode: 'tally', empty: true };
+    return { mode: 'tally', pages: explainTally(e.ix, e.bundle, thr) };
+  });
+
+  /* ── numbers only the owner knows: loan principal, planned purchases, withdrawals ── */
+  app.put('/api/companies/:id/owner-inputs', { preHandler: authUser }, async (req) => {
+    const c = await companyFor(req);
+    const b = (req.body ?? {}) as any;
+    const cur = { ...(c.settings?.owner ?? {}) } as Record<string, unknown>;
+    const money = (v: unknown, k: string) => { const n = Number(v); if (!Number.isFinite(n) || n < 0 || n > 1e12) throw fail(400, `${k} must be a positive amount.`); return n; };
+    for (const k of ['principalPerMonth', 'committedPerMonth', 'drawingsPerMonth']) if (k in b) { if (b[k] === null || b[k] === '') delete cur[k]; else cur[k] = money(b[k], k); }
+    if ('financingRate' in b) { if (b.financingRate === null || b.financingRate === '') delete cur.financingRate; else { const r = Number(b.financingRate); if (!(r >= 0 && r <= 0.6)) throw fail(400, 'Financing rate must be between 0 and 60%.'); cur.financingRate = r; } }
+    if ('plannedCapex' in b) cur.plannedCapex = (Array.isArray(b.plannedCapex) ? b.plannedCapex : []).slice(0, 12).map((x: any) => ({ week: Math.min(13, Math.max(1, Math.round(Number(x.week) || 1))), amount: money(x.amount, 'amount'), label: String(x.label ?? '').slice(0, 60) }));
+    await db.query('UPDATE companies SET settings=$1, data_version=data_version+1 WHERE id=$2', [JSON.stringify({ ...c.settings, owner: cur }), c.id]);
+    forget(c.id);
+    return { ok: true, owner: cur };
+  });
+  app.get('/api/companies/:id/owner-inputs', { preHandler: authUser }, async (req) => ({ owner: (await companyFor(req)).settings?.owner ?? {} }));
+
+  /* ── owner views: home and goals ── */
+  const goalRows = async (cid: number) => db.query<any>("SELECT * FROM goals WHERE company_id=$1 AND status<>'dropped' ORDER BY (status='active') DESC, id", [cid]);
+  const goalDef = (g: any): GoalDef => ({ type: g.type, target: g.target, baseline: g.baseline, startedOn: g.started_on, dueBy: g.due_by, plan: g.plan, note: g.note });
+  app.get('/api/companies/:id/home', { preHandler: authUser }, async (req) => {
+    const c = await companyFor(req);
+    if (c.source === 'manual') { const h = manualHome(await manualNow(c)); return h ? { mode: 'manual', home: h } : { mode: 'manual', empty: true }; }
+    const e = await getAnalysis(db, c, rangeOf(req));
+    if (!e) return { mode: 'tally', empty: true };
+    const first = (await goalRows(c.id)).find((g: any) => g.status === 'active');
+    const gp = first ? goalProgress(goalDef(first), e.bundle, e.bundle.to) : null;
+    const meta = first ? GOAL_TYPES.find((t) => t.type === first.type) : null;
+    return { mode: 'tally', home: buildHome(e.ix, e.bundle, first && gp && meta ? { title: meta.label, progress: gp.progress } : null) };
+  });
+  app.get('/api/companies/:id/goals', { preHandler: authUser }, async (req) => {
+    const c = await companyFor(req);
+    const e = c.source === 'tally' ? await getAnalysis(db, c, rangeOf(req)) : null;
+    if (!e) return { types: GOAL_TYPES, goals: [] };
+    const base = baseFromOwner(e.bundle.report, e.bundle.owner);
+    return { types: GOAL_TYPES, goals: (await goalRows(c.id)).map((g: any) => ({ id: g.id, type: g.type, state: g.status, note: g.note, plan: g.plan, dueBy: g.due_by, startedOn: g.started_on, ...goalProgress(goalDef(g), e.bundle, e.bundle.to, base) })) };
+  });
+  app.post('/api/companies/:id/goals', { preHandler: authUser }, async (req) => {
+    const c = await companyFor(req);
+    const b = req.body as any;
+    const meta = GOAL_TYPES.find((t) => t.type === b?.type);
+    if (!meta) throw fail(400, 'Unknown goal.');
+    const e = await getAnalysis(db, c);
+    if (!e) throw fail(400, 'No data yet.');
+    const baseline = currentValue(meta.type, e.bundle);
+    if (baseline == null) throw fail(400, 'This goal cannot be measured yet.');
+    const target = num(b.target, 'target');
+    const r = (await db.query<{ id: number }>('INSERT INTO goals (company_id, type, target, baseline, started_on, due_by, note, plan, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id', [c.id, meta.type, target, baseline, e.bundle.to, isDate(b.dueBy) ? b.dueBy : null, typeof b.note === 'string' ? b.note.slice(0, 300) : null, Array.isArray(b.plan) ? JSON.stringify(b.plan.slice(0, 12)) : null, req.user!.uid]))[0];
+    return { id: r.id };
+  });
+  app.patch('/api/companies/:id/goals/:gid', { preHandler: authUser }, async (req) => {
+    const c = await companyFor(req);
+    const gid = Number((req.params as any).gid);
+    const g = (await db.query<any>('SELECT * FROM goals WHERE id=$1 AND company_id=$2', [gid, c.id]))[0];
+    if (!g) throw fail(404, 'Goal not found.');
+    const b = req.body as any;
+    await db.query('UPDATE goals SET target=$1, due_by=$2, note=$3, plan=$4, status=$5 WHERE id=$6', [b.target != null ? num(b.target, 'target') : g.target, b.dueBy === undefined ? g.due_by : isDate(b.dueBy) ? b.dueBy : null, b.note === undefined ? g.note : String(b.note ?? '').slice(0, 300), b.plan === undefined ? (g.plan ? JSON.stringify(g.plan) : null) : Array.isArray(b.plan) ? JSON.stringify(b.plan.slice(0, 12)) : null, ['active', 'done', 'dropped'].includes(b.status) ? b.status : g.status, gid]);
+    return { ok: true };
+  });
+
   app.get('/api/companies/:id/trace/ledger', { preHandler: authUser }, async (req) => {
     const c = await companyFor(req);
     const q = req.query as any;
     const e = await getAnalysis(db, c, rangeOf(req));
     if (!e) throw fail(404, 'No data yet.');
     return traceLedger(e.ix, str(q.name, 'name'), e.bundle.from, e.bundle.to, Math.max(0, Number(q.offset) || 0), Math.min(500, Number(q.limit) || 100));
+  });
+  app.get('/api/companies/:id/trace/item', { preHandler: authUser }, async (req) => {
+    const c = await companyFor(req);
+    const q = req.query as any;
+    const e = await getAnalysis(db, c, rangeOf(req));
+    if (!e) throw fail(404, 'No data yet.');
+    return traceItem(e.ix, str(q.name, 'name'), e.bundle.from, e.bundle.to, Math.max(0, Number(q.offset) || 0), Math.min(500, Number(q.limit) || 100));
   });
   app.get('/api/companies/:id/trace/figure', { preHandler: authUser }, async (req) => {
     const c = await companyFor(req);
@@ -293,14 +456,17 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
   });
 
   app.put('/api/companies/:id/classification', { preHandler: authUser }, async (req) => {
-    staff(req);
     const c = await companyFor(req);
     const items = Array.isArray((req.body as any)?.items) ? (req.body as any).items : [(req.body as any)];
     for (const it of items) {
-      const cls = str(it.cls, 'cls');
-      if (!['variable', 'fixed', 'semi', 'interest', 'depreciation', 'ignore'].includes(cls)) throw fail(400, 'Unknown class.');
+      let cls = typeof it.cls === 'string' ? it.cls : '';
+      const tagsIn = Array.isArray(it.tags) ? it.tags.filter((t: unknown) => typeof t === 'string' && ['interest', 'noncash', 'tax', 'oneoff', 'ignore'].includes(t)) : null;
+      const tags = tagsIn as CostTag[] | null;
+      // the owner-facing review sends a bucket plus tags; older code paths still read one class, so derive it
+      if (it.bucket === 'variable' || it.bucket === 'fixed') cls = toLegacyCls(it.bucket, Math.min(1, Math.max(0, Number(it.varShare ?? (it.bucket === 'variable' ? 1 : 0)))), tags ?? []);
+      if (!it.reset && !['variable', 'fixed', 'semi', 'interest', 'depreciation', 'ignore'].includes(cls)) throw fail(400, 'Unknown class.');
       if (it.reset) await db.query('DELETE FROM cost_class WHERE company_id=$1 AND ledger=$2', [c.id, str(it.ledger, 'ledger')]);
-      else await db.query('INSERT INTO cost_class (company_id, ledger, cls, var_share, confirmed_by) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (company_id, ledger) DO UPDATE SET cls=EXCLUDED.cls, var_share=EXCLUDED.var_share, confirmed_by=EXCLUDED.confirmed_by, updated_at=now()', [c.id, str(it.ledger, 'ledger'), cls, cls === 'semi' ? Math.min(1, Math.max(0, Number(it.varShare ?? 0.5))) : null, req.user!.uid]);
+      else await db.query('INSERT INTO cost_class (company_id, ledger, cls, var_share, tags, confirmed_by) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (company_id, ledger) DO UPDATE SET cls=EXCLUDED.cls, var_share=EXCLUDED.var_share, tags=EXCLUDED.tags, confirmed_by=EXCLUDED.confirmed_by, updated_at=now()', [c.id, str(it.ledger, 'ledger'), cls, cls === 'semi' ? Math.min(1, Math.max(0, Number(it.varShare ?? 0.5))) : null, tags ? JSON.stringify(tags) : null, req.user!.uid]);
     }
     await db.query('UPDATE companies SET data_version=data_version+1 WHERE id=$1', [c.id]);
     forget(c.id);
@@ -317,14 +483,41 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     }
     const e = await getAnalysis(db, c);
     if (!e) throw fail(400, 'No data yet.');
-    const dep = e.bundle.classification.filter((x) => x.cls === 'depreciation').reduce((t, x) => t + e.ix.movement(x.ledger, e.bundle.from, e.bundle.to), 0);
-    return { base: baseFromReport(e.bundle.report, dep), salesHistory: e.bundle.monthly.sales };
+    return { base: baseFromOwner(e.bundle.report, e.bundle.owner, e.bundle.loan.principalPerMonth), salesHistory: e.bundle.ownerMonthly.sales };
   };
   const decisions = (b: any): Decision[] => (Array.isArray(b?.decisions) ? b.decisions : []).filter((d: any) => d && typeof d.type === 'string').slice(0, 12);
-  app.post('/api/companies/:id/simulate', { preHandler: authUser }, async (req) => { const c = await companyFor(req); const { base } = await simBase(c); return simulate(base, decisions(req.body), 12); });
+  const validDecision = (d: any) => {
+    if (!d || typeof d.type !== 'string') return false;
+    const n = (v: unknown, min: number, max: number) => { const x = Number(v); return Number.isFinite(x) && x >= min && x <= max; };
+    const int = (v: unknown, min: number, max: number) => { const x = Number(v); return Number.isFinite(x) && Number.isInteger(x) && x >= min && x <= max; };
+    const start = (d: any) => int(d.startMonth, 1, 12);
+    switch (d.type) {
+      case 'hire': return int(d.count, 1, 10000) && n(d.costPerMonth, 0, 1e12) && start(d);
+      case 'loan': return n(d.amount, 1, 1e12) && n(d.ratePct, 0, 100) && int(d.tenureMonths, 1, 360) && start(d) && ['cash', 'capex'].includes(d.purpose);
+      case 'earlyDiscount': return n(d.discountPct, 0, 100) && n(d.uptakePct, 0, 100) && int(d.daysAccelerated, 1, 180) && start(d);
+      case 'price': return n(d.pricePct, -100, 100) && n(d.volumeLossPct, 0, 100) && start(d);
+      case 'loseCustomer': return n(d.sharePct, 0, 100) && start(d);
+      case 'capex': return n(d.amount, 1, 1e12) && int(d.lifeMonths, 1, 600) && start(d);
+      case 'costCut': return n(d.pct, 0, 100) && ['fixed', 'variable'].includes(d.on) && start(d);
+      case 'growth': return n(d.salesPct, -100, 1000) && start(d);
+      case 'supplierCost': return n(d.pct, -100, 100) && start(d);
+      case 'mix': return n(d.marginPts, -100, 100) && start(d);
+      case 'stockCut': return n(d.amount, 1, 1e12) && int(d.months, 1, 12) && start(d);
+      case 'repay': return n(d.amount, 1, 1e12) && start(d);
+      default: return false;
+    }
+  };
+  const validatedDecisions = (b: any): Decision[] => {
+    const list = decisions(b);
+    if (!list.every(validDecision)) throw fail(400, 'One or more decisions are invalid.');
+    return list as Decision[];
+  };
+  app.post('/api/companies/:id/simulate', { preHandler: authUser }, async (req) => { const c = await companyFor(req); const { base } = await simBase(c); return simulate(base, validatedDecisions(req.body), 12); });
   app.post('/api/companies/:id/stress', { preHandler: authUser }, async (req) => {
     const c = await companyFor(req); const { base, salesHistory } = await simBase(c);
-    return stressTest(base, { sales: salesHistory }, { runs: 2000, shock: Math.min(3, Math.max(0.2, Number((req.body as any)?.shock) || 1)), decisions: decisions(req.body) });
+    const b = req.body as any;
+    const shock = Math.min(3, Math.max(0.2, Number(b?.shock) || 1));
+    return stressTest(base, { sales: salesHistory }, { runs: 2000, shock, decisions: validatedDecisions(req.body) });
   });
   app.post('/api/companies/:id/goal', { preHandler: authUser }, async (req) => {
     const c = await companyFor(req); const { base, salesHistory } = await simBase(c);
@@ -360,7 +553,6 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
   /* ── manual entry ── */
   app.get('/api/companies/:id/manual-periods', { preHandler: authUser }, async (req) => { const c = await companyFor(req); return loadManualPeriods(db, c.id); });
   app.put('/api/companies/:id/manual-periods', { preHandler: authUser }, async (req) => {
-    staff(req);
     const c = await companyFor(req);
     if (c.source !== 'manual') throw fail(400, 'This company uses Tally.');
     const b = req.body as any;
@@ -376,10 +568,12 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     return { ok: true };
   });
   app.delete('/api/companies/:id/manual-periods/:pid', { preHandler: authUser }, async (req) => {
-    staff(req);
     const c = await companyFor(req);
     await db.query('DELETE FROM manual_periods WHERE id=$1 AND company_id=$2', [Number((req.params as any).pid), c.id]);
     await db.query('UPDATE companies SET data_version=data_version+1 WHERE id=$1', [c.id]);
+    forget(c.id);
+    const m = await manualNow((await getCompany(db, c.id))!);
+    await storeManualSnapshots(db, c, m.metricsHistory);
     return { ok: true };
   });
 
@@ -449,6 +643,24 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     const after = status === 'done' && a.metric_key ? await latestMetric(c.id, a.metric_key) : null;
     await db.query('UPDATE actions SET status=$1, metric_after=$2, done_at=CASE WHEN $1=\'open\' THEN NULL ELSE now() END WHERE id=$3', [status, after, a.id]);
     return { ok: true };
+  });
+
+  /* ── agent download (signed-in users) ── */
+  const agentDir = path.resolve(process.cwd(), 'dist/agent');
+  let zipCache: { url: string; stamp: number; zip: Buffer } | null = null;       // one entry: the address is fixed, so the cache cannot grow
+  const walk = (dir: string, base = ''): { name: string; data: Buffer }[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
+    d.isDirectory() ? walk(path.join(dir, d.name), `${base}${d.name}/`) : [{ name: `${base}${d.name}`, data: fs.readFileSync(path.join(dir, d.name)) }]);
+  app.get('/agent/bizlens-agent.zip', { preHandler: authUser }, async (req, reply) => {
+    // the address goes into the agent, so it must be the public https one, never whatever Host header arrived
+    const host = String(req.headers.host ?? '');
+    const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host);
+    const serverUrl = (process.env.PUBLIC_URL || (local ? `${req.protocol}://${host}` : '')).replace(/\/+$/, '');
+    if (!serverUrl) throw fail(404, 'Set PUBLIC_URL (for example https://bizlens.example.com) on the server before downloading the agent.');
+    if (!fs.existsSync(agentDir)) throw fail(404, 'Run npm run build:agent-zip on the server first.');
+    const stamp = fs.statSync(agentDir).mtimeMs;
+    if (!zipCache || zipCache.url !== serverUrl || zipCache.stamp !== stamp)
+      zipCache = { url: serverUrl, stamp, zip: buildZip([...walk(agentDir), { name: 'defaults.json', data: Buffer.from(JSON.stringify({ serverUrl }, null, 2)) }]) };
+    return reply.header('content-disposition', 'attachment; filename="bizlens-agent.zip"').type('application/zip').send(zipCache.zip);
   });
 
   /* ── web app (built by Vite) ── */

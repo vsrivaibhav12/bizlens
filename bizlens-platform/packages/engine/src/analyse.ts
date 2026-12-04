@@ -2,6 +2,7 @@ import { BooksIndex, reconcile, type ReconcileResult } from './books.ts';
 import { computeBS, toClassicInputs, type BS } from './bs.ts';
 import { cashBridge, cashBridgeFindings, type CashBridge } from './cashbridge.ts';
 import { classifyCosts, type Classification } from './classify.ts';
+import { computeOwner, loanCover, monthlyOwner, runway, type OwnerModel, type OwnerMonthly } from './owner.ts';
 import { breakEvenDays, computeReport, computeScore, DEFAULT_THRESHOLDS, rate, wcCycle, type Report, type Score, type Thresholds } from './classic.ts';
 import { analyseCustomers, type CustomerAnalysis } from './customers.ts';
 import { bankReadiness, type BankParams, type BankReadiness } from './bank.ts';
@@ -21,6 +22,8 @@ export interface AnalyseOptions {
   overrides?: ClassOverride[];
   thresholds?: Thresholds;
   bank?: BankParams;
+  /** owner-supplied commitments (monthly): scheduled loan principal and other fixed payments */
+  owner?: { principalPerMonth?: number; committedPerMonth?: number; financingRate?: number; plannedCapex?: { week: number; amount: number; label?: string }[]; drawingsPerMonth?: number };
 }
 
 export interface Bundle {
@@ -28,6 +31,9 @@ export interface Bundle {
   reconcile: ReconcileResult;
   pl: PL; monthly: MonthlyPL;
   classification: Classification[];
+  owner: OwnerModel; ownerMonthly: OwnerMonthly;
+  loan: ReturnType<typeof loanCover> & { principalPerMonth: number; principalSource: 'owner' | 'inferred' };
+  runway: ReturnType<typeof runway> & { cash: number };
   report: Report; score: Score; wc: ReturnType<typeof wcCycle>; breakEven: ReturnType<typeof breakEvenDays>;
   ratings: Record<string, { level: string; label: string }>;
   bs: BS; bridge: CashBridge;
@@ -54,10 +60,13 @@ export function analyseTally(books: Books, opts: AnalyseOptions = {}): { ix: Boo
   const report = computeReport(inputs);
   // cash runway for Tally companies uses cash fixed costs (excludes depreciation)
   if (extra.fixedCashPerMonth > 0) report.health.cashRunway = report.bs.cash / extra.fixedCashPerMonth;
+  const owner = computeOwner(ix, classification, from, to, pl);
+  const ownerMonthly = monthlyOwner(ix, classification, from, to);
+  owner.stockEstimated = ownerMonthly.stockEstimated;
   const wc = wcCycle(report, pl.purchases + pl.directExpenses);
   const breakEven = breakEvenDays(report);
-  const vcRatio = pl.revenue > 0 ? report.monthly.VCm / report.monthly.Rm : 0.7;
-  const customers = analyseCustomers(ix, from, to, { variableCostRatio: vcRatio, costOfDebt: wc.debtRate });
+  const vcRatio = owner.sales > 0 ? owner.variable / owner.sales : 0.7;
+  const customers = analyseCustomers(ix, from, to, { businessSales: pl.revenue, variableCostRatio: vcRatio, costOfDebt: opts.owner?.financingRate ?? wc.debtRate });
   if (customers.rows.length) {
     report.health.topCust = Math.round(customers.concentration.top3 * 100) || null;
   }
@@ -68,6 +77,7 @@ export function analyseTally(books: Books, opts: AnalyseOptions = {}): { ix: Boo
   const supp = supplierConcentration(books, from, to);
   if (supp) report.health.topSupp = Math.round(supp.top3 * 100);
   const score = computeScore(report);
+
   const products = analyseProducts(ix, from, to);
   // previous comparable period for price-volume-mix: same length, immediately before
   const nM = monthsInPeriod(from, to);
@@ -78,9 +88,18 @@ export function analyseTally(books: Books, opts: AnalyseOptions = {}): { ix: Boo
   const stock = analyseStock(ix, books.asOf);
   const bank = bankReadiness(ix, from, to, opts.bank, ov);
   const bs = computeBS(ix, to);
+  const ownerIn = opts.owner ?? {};
+  const principalSource = ownerIn.principalPerMonth != null ? 'owner' as const : 'inferred' as const;
+  const principalPerMonth = ownerIn.principalPerMonth ?? bank.dscr.principalRepaid / owner.months;
+  const loan = { ...loanCover(owner, principalPerMonth * owner.months), principalPerMonth, principalSource };
+  const cashNow = bs.cash + bs.bank;
+  const runwayInfo = { ...runway(cashNow, owner, principalPerMonth, ownerIn.committedPerMonth ?? 0), cash: cashNow };
   const bridge = cashBridge(ix, from, to, ov);
-  const cash13 = cashForecast13(ix, from, to, ov);
-  const fc = forecast12(ix, from, to, ov);
+  const cash13 = cashForecast13(ix, from, to, ov, {
+    plannedCapex: opts.owner?.plannedCapex, drawingsPerMonth: opts.owner?.drawingsPerMonth,
+    principalPerMonth: opts.owner?.principalPerMonth, committedPerMonth: opts.owner?.committedPerMonth
+  });
+  const fc = forecast12(ix, from, to, ov, owner);
   const leakage = findLeakage(ix, from, to);
 
   const findings: Finding[] = rank([
@@ -103,7 +122,7 @@ export function analyseTally(books: Books, opts: AnalyseOptions = {}): { ix: Boo
     cashRunway: rate('cashRunway', report.health.cashRunway, thr), deRatio: rate('deRatio', report.health.deRatio, thr, { isDebtFree: report.health.isDebtFree }),
     icr: rate('icr', report.health.icr, thr, { isInterestFree: report.health.isInterestFree }), profit: rate('profit', report.monthly.opPct), mos: rate('mos', report.monthly.mosPct)
   };
-  return { ix, bundle: { company: books.company, from, to, months: nM, reconcile: rec, pl, monthly, classification, report, score, wc, breakEven, ratings, bs, bridge, customers, products, pvm, stock, bank, cash13, forecast: fc, leakage, findings, metrics, ageing: bills, suppliers: supp, healthView: healthSections(report, thr) } };
+  return { ix, bundle: { company: books.company, from, to, months: nM, reconcile: rec, pl, monthly, classification, owner, ownerMonthly, loan, runway: runwayInfo, report, score, wc, breakEven, ratings, bs, bridge, customers, products, pvm, stock, bank, cash13, forecast: fc, leakage, findings, metrics, ageing: bills, suppliers: supp, healthView: healthSections(report, thr) } };
 }
 
 export { round };

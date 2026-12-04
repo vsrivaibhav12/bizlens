@@ -16,12 +16,17 @@
     "demo": "tsx scripts/demo.ts",
     "typecheck": "tsc --noEmit -p apps/server && npm -w @bizlens/web run typecheck",
     "agent": "node apps/agent/src/index.js",
+    "build:agent-zip": "tsx scripts/build-agent-zip.ts",
     "build": "npm run build:web"
   },
   "devDependencies": {
-    "typescript": "^5.6.0",
+    "@types/node": "^22.0.0",
     "tsx": "^4.19.0",
-    "vitest": "^2.1.0",
-    "@types/node": "^22.0.0"
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  },
+  "dependencies": {
+    "@fastify/static": "^11.0.0",
+    "echarts": "^6.1.0"
   }
 }
