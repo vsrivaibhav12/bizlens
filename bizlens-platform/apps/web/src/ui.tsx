@@ -80,7 +80,7 @@ function ItemTraceView({ companyId, name, range }: { companyId: number; name: st
   return <div className="stack">
     <div className="row wrap gap16"><div><div className="sub">Sold</div><b className="num">{data.sold.qty.toLocaleString('en-IN')} · {inrFull(data.sold.amount)}</b></div><div><div className="sub">Bought</div><b className="num">{data.bought.qty.toLocaleString('en-IN')} · {inrFull(data.bought.amount)}</b></div><div><div className="sub">Vouchers</div>{data.count}</div></div>
     <div className="scroll"><table><thead><tr><th>Date</th><th>Type</th><th>No.</th><th>Party</th><th className="r">Qty</th><th className="r">Rate</th><th className="r">Amount</th></tr></thead><tbody>
-      {data.vouchers.map((v: any, i: number) => <tr key={v.id + i} className="click" onClick={() => t.voucher(v.id)}><td>{dateLabel(v.date)}</td><td>{v.type}</td><td>{v.number}</td><td className="small">{v.party ?? '—'}</td><td className="r">{v.qty.toLocaleString('en-IN')}</td><td className="r">{inrFull(v.rate)}</td><td className="r">{inrFull(v.amount)}</td></tr>)}
+      {data.vouchers.map((v: any, i: number) => <tr key={v.id + i} className="click" onClick={() => t.voucher(v.id)}><td>{dateLabel(v.date)}</td><td>{v.type}</td><td>{v.number}</td><td className="small">{v.party ?? 'n/a'}</td><td className="r">{v.qty.toLocaleString('en-IN')}</td><td className="r">{inrFull(v.rate)}</td><td className="r">{inrFull(v.amount)}</td></tr>)}
     </tbody></table></div>
     <div className="row"><button className="btn small" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 50))}>Previous</button><span className="sub grow center">{data.count ? offset + 1 : 0}–{Math.min(data.count, offset + 50)} of {data.count}</span><button className="btn small" disabled={offset + 50 >= data.count} onClick={() => setOffset(offset + 50)}>Next</button></div>
   </div>;
@@ -99,7 +99,7 @@ function VoucherTrace({ companyId, id }: { companyId: number; id: string }) {
   if (loading) return <Spinner />;
   if (error) return <Notice tone="bad">{error}</Notice>;
   return <div className="stack">
-    <div className="row wrap gap16"><div><div className="sub">Date</div>{dateLabel(data.date)}</div><div><div className="sub">Type</div>{data.type}</div><div><div className="sub">Number</div>{data.number || '—'}</div><div><div className="sub">Party</div>{data.party || '—'}</div></div>
+    <div className="row wrap gap16"><div><div className="sub">Date</div>{dateLabel(data.date)}</div><div><div className="sub">Type</div>{data.type}</div><div><div className="sub">Number</div>{data.number || 'n/a'}</div><div><div className="sub">Party</div>{data.party || 'n/a'}</div></div>
     {(data.cancelled || data.optional) && <Notice tone="warn">{data.cancelled ? 'Cancelled voucher. Not counted.' : 'Optional voucher. Not counted.'}</Notice>}
     {data.narration && <p className="sub">“{data.narration}”</p>}
     <table><thead><tr><th>Ledger</th><th className="r">Debit</th><th className="r">Credit</th></tr></thead><tbody>

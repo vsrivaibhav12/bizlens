@@ -41,8 +41,8 @@ export function DataTrust({ a, c, staff: _staff, reload }: TabProps) {
     {tally && <Strip cols={4}>
       <Fig label="Last verified read" value={lastOk ? ago(lastOk.finished_at ?? lastOk.started_at) : 'None yet'} tone={last?.status === 'rejected' ? 'warn' : ''} sub={last?.status === 'rejected' ? 'The newest read was not published' : lastOk ? `${(lastOk.vouchers ?? 0).toLocaleString('en-IN')} vouchers` : undefined} />
       <Fig label="Agent" value={alive ? 'Online' : c.agentLastSeen ? 'Offline' : 'Not connected'} tone={alive ? 'good' : 'warn'} sub={c.agentLastSeen ? `last seen ${ago(c.agentLastSeen)}` : undefined} />
-      <Fig label="Reconciliation" value={rec ? (rec.status === 'verified' ? 'Verified' : rec.status === 'differences' ? 'Differences' : 'Not possible') : '—'} tone={rec?.status === 'verified' ? 'good' : rec?.status === 'differences' ? 'bad' : ''} sub={rec ? `${rec.matched} of ${rec.checked} ledgers match Tally` : undefined} />
-      <Fig label="Data window" value={a && !a.empty ? `${Math.round(a.months)} months` : '—'} sub={a && !a.empty ? `${dateLabel(a.from)} to ${dateLabel(a.to)}` : undefined} />
+      <Fig label="Reconciliation" value={rec ? (rec.status === 'verified' ? 'Verified' : rec.status === 'differences' ? 'Differences' : 'Not possible') : 'n/a'} tone={rec?.status === 'verified' ? 'good' : rec?.status === 'differences' ? 'bad' : ''} sub={rec ? `${rec.matched} of ${rec.checked} ledgers match Tally` : undefined} />
+      <Fig label="Data window" value={a && !a.empty ? `${Math.round(a.months)} months` : 'n/a'} sub={a && !a.empty ? `${dateLabel(a.from)} to ${dateLabel(a.to)}` : undefined} />
     </Strip>}
     {last?.status === 'rejected' && <Notice tone="warn"><b>The latest read from Tally was not published.</b> Your numbers are still from the last complete read ({lastOk ? ago(lastOk.started_at) : 'none'}).<ul style={{ margin: '6px 0 0' }}>{(last.reasons ?? []).map((r: any) => <li key={r.code}>{r.message}</li>)}</ul></Notice>}
     {rec && <Panel title="Do the numbers match Tally?" sub="BizLens rebuilds every ledger's closing balance from its vouchers and compares it with the figure Tally itself reports.">

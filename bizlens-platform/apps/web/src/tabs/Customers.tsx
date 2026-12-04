@@ -30,8 +30,8 @@ export function Customers({ a, story }: TabProps) {
       <div className="scroll"><table className="dt"><thead><tr><th>Customer</th><th className="r">Sales</th><th className="r">Owed</th><th className="r">Past due</th><th className="r">Days to pay</th><th className="r">Worth after waiting</th><th>Risk</th></tr></thead><tbody>
         {rows.slice(0, 80).map((r) => <tr key={r.name} onClick={() => setSel(r)}>
           <td className="nm">{r.name}<span className="sm">{pct(r.shareOfSales, 1)} of sales, {r.invoices} invoices</span></td>
-          <td className="r">{inr(r.sales)}</td><td className="r">{inr(r.outstanding)}</td><td className="r">{r.overdue > 0 ? inr(r.overdue) : '—'}</td>
-          <td className="r">{r.avgDaysToPay != null ? <>{Math.round(r.avgDaysToPay)} d{r.method === 'fifo' && <> <Est title="Matched oldest-bill-first because Tally had no bill references">Est.</Est></>}</> : '—'}</td>
+          <td className="r">{inr(r.sales)}</td><td className="r">{inr(r.outstanding)}</td><td className="r">{r.overdue > 0 ? inr(r.overdue) : 'n/a'}</td>
+          <td className="r">{r.avgDaysToPay != null ? <>{Math.round(r.avgDaysToPay)} d{r.method === 'fifo' && <> <Est title="Matched oldest-bill-first because Tally had no bill references">Est.</Est></>}</> : 'n/a'}</td>
           <td className="r">{inr(r.netContribution)}{r.marginEstimated && <> <Est title="Margin uses your business-wide cost ratio because item costs were not available">Est.</Est></>}</td>
           <td><Tag tone={riskTone[r.risk]}>{r.risk === 'high' ? 'Higher risk' : r.risk === 'medium' ? 'Keep an eye' : 'Fine'}</Tag></td></tr>)}
       </tbody></table></div>
@@ -44,7 +44,7 @@ function CustomerDetail({ r }: { r: any }) {
   const trace = useTrace();
   return <div className="stack">
     <Strip cols={2}><Fig label="Sales" value={inr(r.sales)} sub={`${pct(r.shareOfSales, 1)} of all sales`} /><Fig label="Owed now" value={inr(r.outstanding)} sub={r.overdue > 0 ? `${inr(r.overdue)} past due` : 'Nothing past due'} tone={r.overdue > 0 ? 'warn' : ''} />
-      <Fig label="Usually pays in" value={r.avgDaysToPay != null ? `${Math.round(r.avgDaysToPay)} days` : '—'} sub={`Agreed ${r.creditPeriod} days${r.trendDays != null ? ` · ${r.trendDays > 3 ? 'getting slower' : r.trendDays < -3 ? 'getting faster' : 'steady'}` : ''}`} />
+      <Fig label="Usually pays in" value={r.avgDaysToPay != null ? `${Math.round(r.avgDaysToPay)} days` : 'n/a'} sub={`Agreed ${r.creditPeriod} days${r.trendDays != null ? ` · ${r.trendDays > 3 ? 'getting slower' : r.trendDays < -3 ? 'getting faster' : 'steady'}` : ''}`} />
       <Fig label="Worth after waiting" value={inr(r.netContribution)} sub={`${inr(r.contribution)} contribution − ${inr(r.creditCost)} cost of waiting`} /></Strip>
     <p className="sub"><Tag>{METHOD[r.method]}</Tag> {r.billShare < 1 && r.method !== 'bill-reference' && <>{Math.round(r.billShare * 100)}% of payments were matched using Tally bill references; the rest by oldest bill first. </>}{r.onAccount > 0 && <>{inr(r.onAccount)} was received on account and is not matched to any invoice. </>}{r.returns > 0 && <>Returns of {inr(r.returns)} are netted off sales.</>}</p>
     {r.riskReasons.length > 0 && <Notice tone={r.risk === 'high' ? 'bad' : 'warn'}>{r.riskReasons.join('; ')}</Notice>}

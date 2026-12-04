@@ -105,3 +105,84 @@ describe('agent setup page', () => {
     expect(r.body).toEqual({ ok: false, message: 'TallyPrime is not answering on port 9000. In TallyPrime, turn on the XML server on port 9000 and open your company, then retry.' });
   });
 });
+
+describe('agent setup page: edge cases', () => {
+  const mk = async (over: any = {}) => {
+    const { createSetupRoutes } = await import('../src/setup.js');
+    const { config, saveSettings } = await import('../src/config.js');
+    const routes = createSetupRoutes({ fetchCompanies: async () => [], pair: async () => ({ token: 'agt_x', companyId: 99 }), save: saveSettings, config, startAutostart: () => {}, ...over });
+    const srv = http.createServer((req, res) => { if (!routes.handle(req, res)) { res.statusCode = 404; res.end('x'); } });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    const p = (srv.address() as any).port;
+    const go = (method: string, path_: string, body?: unknown, host = '127.0.0.1:4318') => new Promise<{ status: number; body: any }>((resolve) => {
+      const data = body === undefined ? undefined : JSON.stringify(body);
+      const req = http.request({ host: '127.0.0.1', port: p, path: path_, method, headers: { host, ...(data ? { 'content-type': 'application/json' } : {}) } }, (res) => { let t = ''; res.on('data', (c) => (t += c)); res.on('end', () => { let b: any = t; try { b = JSON.parse(t); } catch { /* html */ } resolve({ status: res.statusCode!, body: b }); }); });
+      if (data) req.write(data); req.end();
+    });
+    return { go, close: () => srv.close() };
+  };
+  const item = (code = 'ABC234') => ({ tallyCompany: 'Co A', code });
+
+  it('accepts the port the agent really listens on', async () => {
+    const { go, close } = await mk({ port: 4399 });
+    expect((await go('GET', '/setup/state', undefined, '127.0.0.1:4399')).status).toBe(200);
+    expect((await go('GET', '/setup/state', undefined, '127.0.0.1:4318')).status).toBe(403);
+    close();
+  });
+  it('gives the status page the same host check', async () => {
+    const { hostAllowed } = await import('../src/setup.js');
+    expect(hostAllowed('127.0.0.1:4318', 4318)).toBe(true);
+    expect(hostAllowed('evil.test', 4318)).toBe(false);
+  });
+  it('explains a network failure in plain words', async () => {
+    const { go, close } = await mk({ pair: async () => { throw new Error('fetch failed'); } });
+    const r = await go('POST', '/setup/pair', { serverUrl: 'http://bizlens.test', items: [item()] });
+    expect(r.body.results[0].message).toBe('Cannot reach BizLens at http://bizlens.test. Check the address and the internet connection.');
+    close();
+  });
+  it('says what to do when the settings cannot be saved after pairing', async () => {
+    const { go, close } = await mk({ save: () => { throw new Error('EPERM: operation not permitted'); } });
+    const r = await go('POST', '/setup/pair', { serverUrl: 'http://bizlens.test', items: [item()] });
+    expect(r.body.results[0].ok).toBe(false);
+    expect(r.body.results[0].message).toMatch(/could not save/i);
+    expect(r.body.results[0].message).toMatch(/new code/i);
+    close();
+  });
+  it('reports a failed start-with-Windows switch instead of hiding it', async () => {
+    const { go, close } = await mk({ startAutostart: () => { throw new Error('ENOENT'); } });
+    const r = await go('POST', '/setup/autostart', { on: true });
+    expect(r.body.ok).toBe(false);
+    expect(r.body.message).toMatch(/start with windows/i);
+    close();
+  });
+  it('drops companies tied to an old server address when pairing with a new one', async () => {
+    const { saveSettings } = await import('../src/config.js');
+    saveSettings({ serverUrl: 'http://old.test', companies: [{ tallyCompany: 'Old Co', agentToken: 'agt_old', companyId: 5 }] });
+    const { go, close } = await mk();
+    await go('POST', '/setup/pair', { serverUrl: 'http://new.test', items: [item()] });
+    const saved = JSON.parse(fs.readFileSync(SETTINGS, 'utf8'));
+    expect(saved.serverUrl).toBe('http://new.test');
+    expect(saved.companies.map((c: any) => c.tallyCompany)).toEqual(['Co A']);
+    close();
+  });
+  it('never writes a token that came from the environment into settings.json', async () => {
+    const { saveSettings, configure } = await import('../src/config.js');
+    saveSettings({ serverUrl: 'http://s.test', companies: [] });
+    process.env.BIZLENS_AGENT_TOKEN = 'agt_from_env';
+    configure();
+    const { go, close } = await mk();
+    await go('POST', '/setup/pair', { serverUrl: 'http://s.test', items: [item()] });
+    delete process.env.BIZLENS_AGENT_TOKEN; configure();
+    expect(fs.readFileSync(SETTINGS, 'utf8')).not.toContain('agt_from_env');
+    close();
+  });
+  it('lets a connected company be removed', async () => {
+    const { saveSettings } = await import('../src/config.js');
+    saveSettings({ serverUrl: 'http://s.test', companies: [{ tallyCompany: 'Co A', agentToken: 'a' }, { tallyCompany: 'Co B', agentToken: 'b' }] });
+    const { go, close } = await mk();
+    expect((await go('GET', '/setup/state')).body.companies).toEqual(['Co A', 'Co B']);
+    expect((await go('POST', '/setup/remove', { tallyCompany: 'Co A' })).body.ok).toBe(true);
+    expect(JSON.parse(fs.readFileSync(SETTINGS, 'utf8')).companies.map((c: any) => c.tallyCompany)).toEqual(['Co B']);
+    close();
+  });
+});

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { config, configure, saveSettings, VERSION, ROOT } from './config.js';
 import { createFetchContext, fetchCompanies } from './fetcher.js';
-import { createSetupRoutes } from './setup.js';
+import { createSetupRoutes, hostAllowed } from './setup.js';
 import { createRunner } from './runner.js';
 
 configure();
@@ -41,10 +41,11 @@ const setup = createSetupRoutes({
     if (!res.ok) throw new Error(j.error || `BizLens answered ${res.status}`);
     return j;
   },
-  save: saveSettings, config, startAutostart, onPaired: () => runner.tick()
+  save: saveSettings, config, startAutostart, onPaired: () => runner.tick(), port
 });
 http.createServer((req, res) => {
   if (setup.handle(req, res)) return;
+  if (!hostAllowed(req.headers.host, port)) { res.statusCode = 403; res.end('Not allowed'); return; }
   res.setHeader('content-type', 'text/html; charset=utf-8');
   const esc = (x) => String(x).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
   const rows = [...runner.states.values()].map((st) => `<h3>${esc(st.tallyCompany || 'Tally company')}</h3>

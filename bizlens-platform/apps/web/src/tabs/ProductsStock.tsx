@@ -22,8 +22,8 @@ export function ProductsStock({ a, story }: TabProps) {
         {[...p.rows].sort((x: any, y: any) => (y.marginPct ?? -9) - (x.marginPct ?? -9)).slice(0, 40).map((r: any) => <tr key={r.item} onClick={() => trace.item(r.item)}>
           <td className="nm">{r.item}<span className="sm">{r.qtySold.toLocaleString('en-IN')} {r.unit ?? 'units'} sold</span></td>
           <td className="r">{inr(r.revenue)}</td><td className="r">{pct(r.share, 1)}</td><td className="r">{inr(r.avgPrice)}</td>
-          <td className="r">{r.avgCost != null ? inr(r.avgCost) : <Est>No cost</Est>}</td><td className="r">{r.marginPct != null ? <b className={r.marginPct < 0.1 ? 'neg' : ''}>{pct(r.marginPct, 0)}</b> : '—'}</td>
-          <td>{r.priceTrend != null ? <Tag tone={r.priceTrend < -0.05 ? 'bad' : r.priceTrend > 0.05 ? 'good' : ''}>{r.priceTrend > 0 ? '+' : ''}{(r.priceTrend * 100).toFixed(1)}%</Tag> : <span className="muted small">—</span>}</td></tr>)}
+          <td className="r">{r.avgCost != null ? inr(r.avgCost) : <Est>No cost</Est>}</td><td className="r">{r.marginPct != null ? <b className={r.marginPct < 0.1 ? 'neg' : ''}>{pct(r.marginPct, 0)}</b> : 'n/a'}</td>
+          <td>{r.priceTrend != null ? <Tag tone={r.priceTrend < -0.05 ? 'bad' : r.priceTrend > 0.05 ? 'good' : ''}>{r.priceTrend > 0 ? '+' : ''}{(r.priceTrend * 100).toFixed(1)}%</Tag> : <span className="muted small">n/a</span>}</td></tr>)}
       </tbody></table></div>
     </Panel>}
     {stuck.length > 0 && <Panel flush title="Stock that has not moved">

@@ -4,7 +4,7 @@ import zlib from 'node:zlib';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const NODE_VERSION = 'v22.12.0';
+const NODE_VERSION = 'v22.13.0';           // keep at or above the agent's engines floor
 const root = process.cwd();
 const cache = path.join(root, '.cache/node');
 const out = path.join(root, 'dist/agent');
@@ -29,7 +29,7 @@ if (!fs.existsSync(zipPath)) {
   if (got !== want) throw new Error(`Checksum mismatch for ${archive}: expected ${want}, got ${got}`);
   fs.writeFileSync(zipPath, data);
 }
-const exe = path.join(cache, 'node.exe');
+const exe = path.join(cache, `node-${NODE_VERSION}.exe`);      // versioned, so bumping the pin never reuses an old build
 if (!fs.existsSync(exe)) {
   // read node.exe straight out of the official zip: no external tar, same on every shell
   const zip = fs.readFileSync(zipPath);

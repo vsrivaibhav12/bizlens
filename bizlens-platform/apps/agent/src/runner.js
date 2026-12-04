@@ -25,7 +25,7 @@ export function createRunner({ sync = runSync, log = () => {}, now = () => Date.
       say(st, `Sync started (${reason})`);
       try {
         const r = await sync({ company: co, log: (m) => say(st, m) });
-        st.lastResult = `OK — ${r.note}`; st.lastError = null;
+        st.lastResult = `OK: ${r.note}`; st.lastError = null;
       } catch (e) {
         st.lastResult = 'failed';
         st.lastError = e.status === 401 ? DISCONNECTED : String(e.message ?? e);

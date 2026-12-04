@@ -31,6 +31,11 @@ export const QUESTIONS: Record<PageKey, string> = {
 export function figureValue(key: string, b: Bundle): number | null {
   const o = b.owner;
   const [head, arg] = [key.split(':')[0], key.slice(key.indexOf(':') + 1)];
+  if (head === 'customerDays') return b.customers.rows.find((x) => x.name === arg)?.avgDaysToPay ?? null;
+  if (head === 'customerLoss') { const r = b.customers.rows.find((x) => x.name === arg); return r ? -r.netContribution : null; }
+  if (head === 'itemMargin') return b.products.rows.find((x) => x.item === arg)?.marginPct ?? null;
+  if (head === 'itemShare') return b.products.rows.find((x) => x.item === arg)?.share ?? null;
+  if (head === 'itemPrice') { const t = b.products.rows.find((x) => x.item === arg)?.priceTrend; return t == null ? null : Math.abs(t); }
   if (head === 'fixedLedger') { const l = o.lines.find((x) => x.ledger === arg); return l ? l.fixed / o.months : null; }
   if (head === 'variableLedger') { const l = o.lines.find((x) => x.ledger === arg); return l ? l.variable / o.months : null; }
   switch (key) {
@@ -47,6 +52,8 @@ export function figureValue(key: string, b: Bundle): number | null {
     case 'topCustomerShare': return b.customers.rows[0]?.shareOfSales ?? null;
     case 'totalOutstanding': return b.customers.totalOutstanding;
     case 'totalOverdue': return b.customers.totalOverdue;
+    case 'top3Share': return b.customers.concentration.top3;
+    case 'stockValue': return b.stock.totalValue;
     case 'deadValue': return b.stock.deadValue;
     case 'deadShare': return b.stock.deadShare;
     case 'excessValue': return b.stock.excessValue;
@@ -94,8 +101,13 @@ function costs(ix: BooksIndex, b: Bundle): PageStory {
     ? { title: 'How costs split', slices: ([['Costs that move with sales', p.variable, 'variable'], ['Costs that stay', p.fixed, 'fixed'], ['Tax', p.tax, 'tax']] as const).filter(([, v]) => v > 0).map(([label, v, kind]) => ({ label, value: v / costTotal * 100, kind })) }
     : { title: 'Each ₹100 of sales', slices: ([['Costs that move with sales', p.variable, 'variable'], ['Costs that stay', p.fixed, 'fixed'], ['Tax', p.tax, 'tax'], ['Profit', p.profit, 'profit']] as const).filter(([, v]) => v > 0).map(([label, v, kind]) => ({ label, value: v, kind })) };
 
+  // round the parts so they add up to the rounded total (largest remainder), and name tax when there is some
+  const parts = [p.variable, p.fixed, p.tax], total = Math.round(costTotal);
+  const whole = parts.map(Math.floor);
+  let spare = total - whole.reduce((t, x) => t + x, 0);
+  [...parts.keys()].sort((x, y) => (parts[y] - whole[y]) - (parts[x] - whole[x])).forEach((i) => { if (spare > 0) { whole[i]++; spare--; } });
   const answer = loss
-    ? line(`Costs are ₹${Math.round(costTotal)} for every ₹100 of sales. ₹${Math.round(p.variable)} moves with sales and ₹${Math.round(p.fixed)} stays the same.`, [fig('costsPer100', b), fig('variablePer100', b), fig('fixedPer100', b)], 'bad')
+    ? line(`Costs are ₹${total} for every ₹100 of sales. ₹${whole[0]} moves with sales, ₹${whole[1]} stays the same${whole[2] > 0 ? ` and ₹${whole[2]} is tax` : ''}.`, [fig('costsPer100', b)], 'bad')
     : line(`Of every ₹100 of sales, ₹${Math.round(p.variable)} goes to costs that move with sales and ₹${Math.round(p.fixed)} to costs that stay the same. You keep ₹${Math.round(p.profit)}.`, [fig('variablePer100', b), fig('fixedPer100', b), fig('profitPer100', b)], p.profit >= 5 ? 'good' : 'warn');
 
   const meaning: StoryLine[] = [];
@@ -127,19 +139,19 @@ function customers(b: Bundle): PageStory {
   const base = { key: 'customers' as const, question: QUESTIONS.customers, caveats: c.note ? [tidy(c.note)] : [] };
   if (!rows.length || c.totalSales <= 0) return { ...base, answer: line('No customer sales were found in this period.'), meaning: [], actions: [] };
   const top = rows[0];
-  const answer = line(`${top.name}, your biggest customer, is ${fmtPct(top.shareOfSales, 0)} of sales. Customers owe you ${fmtInr(c.totalOutstanding)}, and ${fmtInr(c.totalOverdue)} of that is past its credit period.`,
-    [fig('topCustomerShare', b), fig('totalOutstanding', b), fig('totalOverdue', b)], c.concentration.top1 > 0.5 || (c.totalOutstanding > 0 && c.totalOverdue / c.totalOutstanding > 0.35) ? 'warn' : undefined);
+  const answer = line(`${top.name}, your biggest customer, is ${fmtPct(top.shareOfSales, 0)} of sales. Customers owe you ${fmtInr(c.totalOutstanding)}${c.totalOverdue > 0 ? `, and ${fmtInr(c.totalOverdue)} of that is past its credit period.` : '. None of it is past its credit period.'}`,
+    [fig('topCustomerShare', b), fig('totalOutstanding', b), ...(c.totalOverdue > 0 ? [fig('totalOverdue', b)] : [])], c.concentration.top1 > 0.5 || (c.totalOutstanding > 0 && c.totalOverdue / c.totalOutstanding > 0.35) ? 'warn' : undefined);
 
   const first5 = rows.slice(0, 5);
   const rest = Math.max(0, 100 - first5.reduce((t, r) => t + r.shareOfSales * 100, 0));
   const slices: Slice[] = [...first5.map((r) => ({ label: r.name, value: r.shareOfSales * 100, kind: 'other' as const })), ...(rest > 0.05 ? [{ label: 'Everyone else', value: rest, kind: 'other' as const }] : [])];
 
   const meaning: StoryLine[] = [];
-  meaning.push(line(`Your top 3 customers are ${fmtPct(c.concentration.top3, 0)} of sales.`, [], c.concentration.top3 > 0.7 ? 'warn' : undefined));
+  meaning.push(line(`Your top 3 customers are ${fmtPct(c.concentration.top3, 0)} of sales.`, [fig('top3Share', b)], c.concentration.top3 > 0.7 ? 'warn' : undefined));
   const late = rows.filter((r) => r.avgDaysToPay != null && r.avgDaysToPay > r.creditPeriod + 5 && r.outstanding > 0).sort((x, y) => y.outstanding - x.outstanding).slice(0, 2);
-  for (const r of late) meaning.push(line(`${r.name} takes ${Math.round(r.avgDaysToPay!)} days to pay against ${r.creditPeriod} allowed.`, [], 'warn'));
+  for (const r of late) meaning.push(line(`${r.name} takes ${Math.round(r.avgDaysToPay!)} days to pay against ${r.creditPeriod} allowed.`, [fig(`customerDays:${r.name}`, b)], 'warn'));
   const losing = rows.filter((r) => r.netContribution < 0).slice(0, 2);
-  for (const r of losing) meaning.push(line(`After the cost of waiting for payment, ${r.name} loses you ${fmtInr(-r.netContribution)}.`, [], 'bad'));
+  for (const r of losing) meaning.push(line(`After the cost of waiting for payment, ${r.name} loses you ${fmtInr(-r.netContribution)}.`, [fig(`customerLoss:${r.name}`, b)], 'bad'));
 
   const actions: StoryAction[] = [];
   for (const r of [...rows].filter((x) => x.overdue > 0).sort((x, y) => y.overdue - x.overdue).slice(0, 3)) {
@@ -160,10 +172,10 @@ function products(b: Bundle): PageStory {
   let answer: StoryLine;
   if (pr.available && rated.length >= 2) {
     const best = rated[0], worst = rated[rated.length - 1];
-    answer = line(`${best.item} earns your best margin at ${fmtPct(best.marginPct!, 0)}. ${worst.item} earns your lowest at ${fmtPct(worst.marginPct!, 0)}.`);
-  } else if (pr.available && pr.rows.length) answer = line(`${pr.rows[0].item} is ${fmtPct(pr.rows[0].share, 0)} of item sales.`);
-  else answer = line(`Stock is worth ${fmtInr(st.totalValue)}, and ${fmtInr(st.deadValue)} of it has not sold in 180 days.`, [{ key: 'deadValue', value: st.deadValue }]);
-  if (pr.available) for (const r of pr.rows.filter((x) => x.priceTrend != null && Math.abs(x.priceTrend) >= 0.05).slice(0, 2)) meaning.push(line(`The average selling price of ${r.item} is ${r.priceTrend! > 0 ? 'up' : 'down'} ${Math.round(Math.abs(r.priceTrend!) * 100)}% over the period.`));
+    answer = line(`${best.item} earns your best margin at ${fmtPct(best.marginPct!, 0)}. ${worst.item} earns your lowest at ${fmtPct(worst.marginPct!, 0)}.`, [fig(`itemMargin:${best.item}`, b), fig(`itemMargin:${worst.item}`, b)]);
+  } else if (pr.available && pr.rows.length) answer = line(`${pr.rows[0].item} is ${fmtPct(pr.rows[0].share, 0)} of item sales.`, [fig(`itemShare:${pr.rows[0].item}`, b)]);
+  else answer = line(`Stock is worth ${fmtInr(st.totalValue)}, and ${fmtInr(st.deadValue)} of it has not sold in 180 days.`, [fig('stockValue', b), { key: 'deadValue', value: st.deadValue }]);
+  if (pr.available) for (const r of pr.rows.filter((x) => x.priceTrend != null && Math.abs(x.priceTrend) >= 0.05).slice(0, 2)) meaning.push(line(`The average selling price of ${r.item} is ${r.priceTrend! > 0 ? 'up' : 'down'} ${Math.round(Math.abs(r.priceTrend!) * 100)}% over the period.`, [fig(`itemPrice:${r.item}`, b)]));
 
   const actions: StoryAction[] = [];
   let pie: PageStory['pie'];
@@ -199,7 +211,7 @@ function cash(b: Bundle): PageStory {
 
   const lowest = Math.min(c.minCash, c.conservative?.minCash ?? c.minCash);
   const actions: StoryAction[] = [];
-  if (lowest < 0) actions.push(action(`Arrange about ${fmtInr(-lowest)} of funding before week ${c.firstShortfallWeek ?? c.minWeek}.`, null, 'Largest shortfall in the 13-week outlook', 'cash'));
+  if (lowest < 0) actions.push(action(`Arrange about ${fmtInr(-lowest)} of funding before week ${c.firstShortfallWeek ?? (c.conservative && c.conservative.minCash < c.minCash ? (c.conservative.firstShortfallWeek ?? c.conservative.minWeek) : c.minWeek)}.`, null, 'Largest shortfall in the 13-week outlook', 'cash'));
   if (b.loan.value != null && b.loan.value < 1.25) actions.push(action('Loan cover is below the 1.25 times lenders usually want. Bring debt down or lift profit before borrowing more.', null, 'Earnings divided by interest and loan repayments', 'cash'));
   for (const f of c.findings) if (f.severity !== 'positive' && f.area !== 'data') actions.push(action(f.action ? `${f.title}. ${f.action}` : f.title, f.impact, f.detail, 'cash'));
   return { ...base, answer, meaning, actions: byImpact(actions).slice(0, 6), caveats, cash: { weeks: c.weeks.map((w) => ({ week: w.week, closing: w.closing })), minWeek: c.minWeek, minCash: c.minCash } };

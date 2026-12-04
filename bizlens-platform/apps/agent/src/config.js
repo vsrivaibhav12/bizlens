@@ -29,7 +29,11 @@ export function configure(over = {}) {
   const listed = Array.isArray(f.companies) ? f.companies.filter((c) => c && c.agentToken) : [];
   const companies = listed.length ? listed.map((c) => ({ tallyCompany: String(c.tallyCompany ?? ''), agentToken: String(c.agentToken), ...(c.companyId != null ? { companyId: c.companyId } : {}) }))
     : agentToken ? [{ tallyCompany, agentToken }] : [];
+  // what settings.json itself holds: the setup page rewrites only this, never a token that came from the environment
+  const fileCompanies = listed.length ? listed.map((c) => ({ tallyCompany: String(c.tallyCompany ?? ''), agentToken: String(c.agentToken), ...(c.companyId != null ? { companyId: c.companyId } : {}) }))
+    : f.agentToken ? [{ tallyCompany: String(f.tallyCompany ?? ''), agentToken: String(f.agentToken) }] : [];
   Object.assign(config, {
+    fileCompanies,
     serverUrl: String(e.BIZLENS_SERVER || f.serverUrl || readDefaults().serverUrl || '').replace(/\/+$/, ''),
     companies,
     agentToken,

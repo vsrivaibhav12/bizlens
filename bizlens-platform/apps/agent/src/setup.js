@@ -1,4 +1,4 @@
-const HOSTS = new Set(['127.0.0.1:4318', 'localhost:4318']);
+export const hostAllowed = (host, port = 4318) => [`127.0.0.1:${port}`, `localhost:${port}`].includes(String(host));
 const NO_TALLY = 'TallyPrime is not answering on port 9000. In TallyPrime, turn on the XML server on port 9000 and open your company, then retry.';
 
 const PAGE = `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Connect BizLens</title>
@@ -11,11 +11,15 @@ button{font:inherit;padding:10px 20px;border:0;border-radius:6px;background:#1f4
 <p class=muted>In BizLens, open Data and trust, then Connect Tally, and create a pairing code for each company. The agent only reads from Tally.</p>
 <label for=srv>BizLens address</label><input type=text id=srv>
 <div id=cos><p class=muted>Looking for companies in TallyPrime…</p></div>
+<div id=have></div>
 <label><input type=checkbox id=auto checked> Start with Windows</label>
 <button id=go>Connect</button><div id=out></div>
 <script>
 const $=(i)=>document.getElementById(i), esc=(s)=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
-fetch('/setup/state').then(r=>r.json()).then(s=>{$('srv').value=s.serverUrl||''});
+function state(){fetch('/setup/state').then(r=>r.json()).then(s=>{$('srv').value=s.serverUrl||'';
+  $('have').innerHTML=s.companies.length?'<p class=muted>Already connected:</p>'+s.companies.map((n,i)=>'<div class=co>'+esc(n||'Tally company')+' <button data-rm='+i+' style="margin:0 0 0 8px;padding:4px 10px;background:#5d6b82">Remove</button></div>').join(''):'';
+  document.querySelectorAll('[data-rm]').forEach(b=>b.onclick=async()=>{await fetch('/setup/remove',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({tallyCompany:s.companies[b.dataset.rm]})});state()})})}
+state();
 function load(){fetch('/setup/tally').then(r=>r.json()).then(t=>{
   if(!t.ok){$('cos').innerHTML='<p class=bad>'+esc(t.message)+'</p><button id=retry>Retry</button>';$('retry').onclick=load;return}
   $('cos').innerHTML=t.companies.map((n,i)=>'<div class=co><label style="margin:0"><input type=checkbox data-i='+i+' checked> '+esc(n)+'</label> <span class=muted>Code</span> <input type=text maxlength=6 data-c='+i+'></div>').join('');
@@ -27,12 +31,14 @@ $('go').onclick=async()=>{
   if(!items.length){$('out').innerHTML='<p class=bad>Tick at least one company.</p>';return}
   const r=await (await fetch('/setup/pair',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({serverUrl:$('srv').value.trim(),items})})).json();
   $('out').innerHTML=r.results.map(x=>'<p class='+(x.ok?'ok':'bad')+'>'+esc(x.tallyCompany)+': '+(x.ok?'connected':esc(x.message))+'</p>').join('');
-  await fetch('/setup/autostart',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({on:$('auto').checked})});
-  if(r.results.some(x=>x.ok))$('out').innerHTML+='<p>Done. You can close this page. The agent keeps syncing in the background.</p>'};
+  if(r.results.some(x=>x.ok)){
+    const a=await (await fetch('/setup/autostart',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({on:$('auto').checked})})).json();
+    if(!a.ok)$('out').innerHTML+='<p class=bad>'+esc(a.message)+'</p>';
+    $('out').innerHTML+='<p>Done. You can close this page. The agent keeps syncing in the background.</p>';state()}};
 </script>`;
 
 /** Browser setup for the agent. Everything is local: only this PC may talk to it. */
-export function createSetupRoutes({ fetchCompanies, pair, save, config, startAutostart, onPaired = () => {} }) {
+export function createSetupRoutes({ fetchCompanies, pair, save, config, startAutostart, onPaired = () => {}, port = 4318 }) {
   const send = (res, status, body) => {
     res.statusCode = status;
     res.setHeader('content-type', typeof body === 'string' ? 'text/html; charset=utf-8' : 'application/json');
@@ -44,6 +50,11 @@ export function createSetupRoutes({ fetchCompanies, pair, save, config, startAut
     req.on('end', () => { try { resolve(t ? JSON.parse(t) : {}); } catch (e) { reject(e); } });
     req.on('error', reject);
   });
+
+  const plain = (e, serverUrl) => {
+    const m = String(e.message ?? e);
+    return /fetch failed|aborted|timeout|ECONN|ENOTFOUND/i.test(m) ? `Cannot reach BizLens at ${serverUrl}. Check the address and the internet connection.` : m;
+  };
 
   async function pairAll(body) {
     const serverUrl = String(body.serverUrl ?? '').trim().replace(/\/+$/, '');
@@ -57,12 +68,18 @@ export function createSetupRoutes({ fetchCompanies, pair, save, config, startAut
         const r = await pair(serverUrl, String(it.code).trim().toUpperCase(), tallyCompany);
         added.push({ tallyCompany, agentToken: r.token, companyId: r.companyId });
         results.push({ tallyCompany, ok: true });
-      } catch (e) { results.push({ tallyCompany, ok: false, message: String(e.message ?? e) }); }
+      } catch (e) { results.push({ tallyCompany, ok: false, message: plain(e, serverUrl) }); }
     }
     if (added.length) {
-      const keep = (config.companies ?? []).filter((c) => !added.some((a) => a.tallyCompany === c.tallyCompany || (a.companyId != null && a.companyId === c.companyId)));
-      save({ serverUrl, companies: [...keep, ...added] });
-      onPaired();
+      // companies paired to another server address would only ever fail, so they are not kept
+      const sameServer = !config.serverUrl || config.serverUrl === serverUrl;
+      const keep = !sameServer ? [] : (config.fileCompanies ?? []).filter((c) => !added.some((a) => a.tallyCompany === c.tallyCompany || (a.companyId != null && a.companyId === c.companyId)));
+      try {
+        save({ serverUrl, companies: [...keep, ...added] });
+        onPaired();
+      } catch {
+        for (const r of results) if (r.ok) Object.assign(r, { ok: false, message: 'Paired, but this PC could not save the settings. Unzip the agent to a folder you can write to, create a new code in BizLens and try again.' });
+      }
     }
     return { results };
   }
@@ -71,15 +88,23 @@ export function createSetupRoutes({ fetchCompanies, pair, save, config, startAut
     const url = new URL(req.url, 'http://x');
     if (!url.pathname.startsWith('/setup')) return false;
     const origin = req.headers.origin;
-    const originOk = !origin || [...HOSTS].some((h) => origin === `http://${h}`);
-    if (!HOSTS.has(String(req.headers.host)) || (req.method === 'POST' && !originOk)) { send(res, 403, { error: 'Not allowed' }); return true; }
+    const originOk = !origin || [`127.0.0.1:${port}`, `localhost:${port}`].some((h) => origin === `http://${h}`);
+    if (!hostAllowed(req.headers.host, port) || (req.method === 'POST' && !originOk)) { send(res, 403, { error: 'Not allowed' }); return true; }
     try {
       if (req.method === 'GET' && url.pathname === '/setup') send(res, 200, PAGE);
-      else if (req.method === 'GET' && url.pathname === '/setup/state') send(res, 200, { serverUrl: config.serverUrl || '' });
+      else if (req.method === 'GET' && url.pathname === '/setup/state') send(res, 200, { serverUrl: config.serverUrl || '', companies: (config.fileCompanies ?? []).map((c) => c.tallyCompany) });
       else if (req.method === 'GET' && url.pathname === '/setup/tally') {
         try { send(res, 200, { ok: true, companies: await fetchCompanies() }); } catch { send(res, 200, { ok: false, message: NO_TALLY }); }
       } else if (req.method === 'POST' && url.pathname === '/setup/pair') send(res, 200, await pairAll(await readBody(req)));
-      else if (req.method === 'POST' && url.pathname === '/setup/autostart') { await startAutostart(Boolean((await readBody(req)).on)); send(res, 200, { ok: true }); }
+      else if (req.method === 'POST' && url.pathname === '/setup/remove') {
+        const name = String((await readBody(req)).tallyCompany ?? '');
+        save({ companies: (config.fileCompanies ?? []).filter((c) => c.tallyCompany !== name) });
+        onPaired();
+        send(res, 200, { ok: true });
+      } else if (req.method === 'POST' && url.pathname === '/setup/autostart') {
+        const on = Boolean((await readBody(req)).on);
+        try { await startAutostart(on); send(res, 200, { ok: true }); } catch { send(res, 200, { ok: false, message: 'Could not change Start with Windows on this PC. The agent still works: open BizLens Agent.cmd to start it.' }); }
+      }
       else send(res, 404, { error: 'Not found' });
     } catch (e) { send(res, 400, { error: String(e.message ?? e) }); }
     return true;

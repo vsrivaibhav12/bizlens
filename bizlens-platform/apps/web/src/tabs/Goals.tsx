@@ -14,7 +14,7 @@ export function Goals({ c }: TabProps) {
   if (g.loading) return <Spinner />;
   if (g.error) return <Notice tone="bad">{g.error}</Notice>;
   const goals: any[] = g.data.goals, types: any[] = g.data.types;
-  const fmt = (type: string, v: number | null) => { const t = types.find((x) => x.type === type); return v == null ? '—' : t?.unit === 'percent' ? `${v.toFixed(1)}%` : inr(v); };
+  const fmt = (type: string, v: number | null) => { const t = types.find((x) => x.type === type); return v == null ? 'n/a' : t?.unit === 'percent' ? `${v.toFixed(1)}%` : inr(v); };
   const patch = async (id: number, body: any) => { await api(`/api/companies/${c.id}/goals/${id}`, { method: 'PATCH', body }); g.reload(); };
   return <Page title="My goals" actions={!adding ? <button className="btn primary" onClick={() => setAdding(true)}>Add a goal</button> : undefined}>
     {adding && <AddGoal c={c} types={types} done={() => { setAdding(false); g.reload(); }} />}

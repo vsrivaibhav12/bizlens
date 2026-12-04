@@ -27,6 +27,11 @@ describe('story: shared rules', () => {
       if (!shown(f.value).some((t) => l.text.includes(t))) missing.push(`${k}:${f.key} (${f.value}) not in "${l.text}"`);
     expect(missing).toEqual([]);
   });
+  it('customer and product sentences that quote a number list it as a figure', () => {
+    const bare: string[] = [];
+    for (const k of ['customers', 'products'] as PageKey[]) for (const l of allLines(story[k])) if (/\d/.test(l.text) && !l.figures.length) bare.push(`${k}: ${l.text}`);
+    expect(bare).toEqual([]);
+  });
   it('never claims a cause and never uses an em dash', () => {
     for (const k of KEYS) { expect(allText(story[k])).not.toMatch(/because|due to|caused/i); expect(allText(story[k])).not.toContain('—'); }
   });
@@ -62,6 +67,15 @@ describe('story: costs', () => {
     expect(s.pie!.slices.reduce((t, x) => t + x.value, 0)).toBeCloseTo(100, 6);
     expect(s.answer.text).toMatch(/^Costs are ₹[\d.,]+[A-Za-z]* for every ₹100 of sales/);
     expect(s.answer.tone).toBe('bad');
+  });
+  it('loss answer names tax and its rounded parts add up to the total', () => {
+    const lossy = analyseTally(makeBooks({ months: 14, rentMultiplier: 15 }));
+    const per100 = { ...lossy.bundle.owner.per100, variable: 70.4, fixed: 40.4, tax: 2.4 };
+    const s = explainTally(lossy.ix, { ...lossy.bundle, owner: { ...lossy.bundle.owner, per100 } }).costs;
+    const nums = [...s.answer.text.matchAll(/₹(\d+)/g)].map((m) => Number(m[1])).filter((n) => n !== 100);
+    expect(s.answer.text).toMatch(/tax/);
+    expect(nums[0]).toBe(113);
+    expect(nums.slice(1).reduce((t, x) => t + x, 0)).toBe(113);
   });
   it('actions carry an impact and a basis, biggest first', () => {
     const a = story.costs.actions;
@@ -153,11 +167,25 @@ describe('story: cash', () => {
     expect(s.answer.text).not.toMatch(/week 0/);
     expect(s.answer.text).toContain(fmtInr(bundle.cash13.openingCash));
   });
+  it('times the funding action to the week the slower-customers path goes negative', () => {
+    const base = bundle.cash13;
+    const s = explainTally(ix, { ...bundle, cash13: { ...base, minCash: 100000, minWeek: 3, firstShortfallWeek: null, conservative: { ...(base.conservative ?? { weeks: [], assumptions: [] }), minCash: -50000, minWeek: 9, firstShortfallWeek: 8 } as any } }).cash;
+    const a = s.actions.find((x) => /funding/i.test(x.text));
+    expect(a?.text).toMatch(/before week 8/);
+  });
   it('states a funding gap when cash goes negative', () => {
     const w = bundle.cash13.weeks.map((x, i) => (i === 3 ? { ...x, closing: -50000 } : x));
     const s = explainTally(ix, { ...bundle, cash13: { ...bundle.cash13, weeks: w, minCash: -50000, minWeek: 4, firstShortfallWeek: 4 } }).cash;
     expect(s.answer.text).toMatch(/runs short in week 4/);
     expect(s.actions.some((a) => /funding/i.test(a.text))).toBe(true);
+  });
+});
+
+describe('story: customers copy', () => {
+  it('says nothing is overdue instead of "₹0 of that"', () => {
+    const s = explainTally(ix, { ...bundle, customers: { ...bundle.customers, totalOverdue: 0 } }).customers;
+    expect(s.answer.text).not.toMatch(/₹0/);
+    expect(s.answer.text).toMatch(/None of it is past its credit period/);
   });
 });
 

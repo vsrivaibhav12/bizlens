@@ -82,14 +82,14 @@ export function Report({ id, query, me }: { id: number; query: URLSearchParams; 
         <Chart svg width={CW} height={250} option={waterfall(steps)} />
         <div className="kpis">
           <K l="Contribution margin" v={pct(o.contributionMargin, 0)} s="of each sale after variable costs" /><K l="Fixed costs a month" v={inr(pm(o.fixed))} />
-          <K l="Sales needed to cover costs" v={o.breakEven.salesPerMonth ? inr(o.breakEven.salesPerMonth) : '—'} s="a month" /><K l="Room before losses" v={o.breakEven.marginOfSafety != null ? `${Math.round(o.breakEven.marginOfSafety * 100)}%` : '—'} s="sales could fall" />
+          <K l="Sales needed to cover costs" v={o.breakEven.salesPerMonth ? inr(o.breakEven.salesPerMonth) : 'n/a'} s="a month" /><K l="Room before losses" v={o.breakEven.marginOfSafety != null ? `${Math.round(o.breakEven.marginOfSafety * 100)}%` : 'n/a'} s="sales could fall" />
         </div>
         {om.months.length > 1 && <><h3>Month by month</h3>
           <Chart svg width={CW} height={220} option={{ animation: false, legend: { top: 0, right: 0 }, xAxis: { type: 'category', data: om.months.map(monthLabel) }, series: [{ name: 'Sales', type: 'bar', data: om.sales, itemStyle: { color: '#c7d3e0' } }, { name: 'Profit', type: 'line', data: om.profit, itemStyle: { color: COLORS.brand }, lineStyle: { color: COLORS.brand } }] }} />
           {om.complete.some((x: boolean) => !x) && <p className="muted small">The latest month is still in progress and is not compared with whole months.</p>}</>}
         <h3>Biggest costs</h3>
         <table className="rp-t"><thead><tr><th>Cost</th><th>Behaves as</th><th className="r">A month</th><th className="r">% of sales</th></tr></thead><tbody>
-          {o.lines.slice(0, 8).map((l: any) => <tr key={l.ledger}><td>{l.ledger}</td><td>{l.bucket === 'variable' ? 'Variable' : 'Fixed'}{l.source === 'auto' && l.confidence < 0.8 ? ' (guess)' : ''}</td><td className="r">{inr(pm(l.amount))}</td><td className="r">{o.sales > 0 ? `${((l.amount / o.sales) * 100).toFixed(1)}%` : '—'}</td></tr>)}
+          {o.lines.slice(0, 8).map((l: any) => <tr key={l.ledger}><td>{l.ledger}</td><td>{l.bucket === 'variable' ? 'Variable' : 'Fixed'}{l.source === 'auto' && l.confidence < 0.8 ? ' (guess)' : ''}</td><td className="r">{inr(pm(l.amount))}</td><td className="r">{o.sales > 0 ? `${((l.amount / o.sales) * 100).toFixed(1)}%` : 'n/a'}</td></tr>)}
         </tbody></table>
         {o.breakEven.unconfirmedShare > 0.05 && <p className="muted small">{Math.round(o.breakEven.unconfirmedShare * 100)}% of costs are still BizLens guesses between fixed and variable; the sales-needed figure depends on them.</p>}
       </section>
@@ -99,7 +99,7 @@ export function Report({ id, query, me }: { id: number; query: URLSearchParams; 
         <div className="kpis"><K l="Owed to you" v={inr(cu.totalOutstanding)} s={cu.reconciliation.matched ? 'matches receivable ledgers' : `differs from ledgers by ${inr(Math.abs(cu.reconciliation.difference))}`} /><K l="Past due" v={inr(cu.totalOverdue)} /><K l="Biggest customer" v={pct(cu.concentration.top1, 0)} s="of sales" /><K l="Top 5 customers" v={pct(cu.concentration.top5, 0)} s="of sales" /></div>
         <h3>Largest customers</h3>
         <table className="rp-t"><thead><tr><th>Customer</th><th className="r">Sales</th><th className="r">Pays in</th><th className="r">Owes</th><th className="r">Worth after waiting</th></tr></thead><tbody>
-          {[...cu.rows].sort((x: any, y: any) => y.sales - x.sales).slice(0, 10).map((x: any) => <tr key={x.name}><td>{x.name}</td><td className="r">{inr(x.sales)}</td><td className="r">{x.avgDaysToPay != null ? `${Math.round(x.avgDaysToPay)} d${x.method === 'fifo' ? ' (est.)' : ''}` : '—'}</td><td className="r">{inr(x.outstanding)}</td><td className="r">{inr(x.netContribution)}</td></tr>)}
+          {[...cu.rows].sort((x: any, y: any) => y.sales - x.sales).slice(0, 10).map((x: any) => <tr key={x.name}><td>{x.name}</td><td className="r">{inr(x.sales)}</td><td className="r">{x.avgDaysToPay != null ? `${Math.round(x.avgDaysToPay)} d${x.method === 'fifo' ? ' (est.)' : ''}` : 'n/a'}</td><td className="r">{inr(x.outstanding)}</td><td className="r">{inr(x.netContribution)}</td></tr>)}
         </tbody></table>
         <p className="muted small">Payment days use Tally bill references where available; otherwise receipts are matched oldest bill first and marked estimated.</p>
         {cu.findings.slice(0, 3).map((f: any) => <Finding key={f.id} f={f} />)}
@@ -116,12 +116,12 @@ export function Report({ id, query, me }: { id: number; query: URLSearchParams; 
         <h3>Cash over the next 13 weeks <span className="muted small">(forecast)</span></h3>
         <Chart svg width={CW} height={220} option={{ animation: false, legend: { top: 0, right: 0 }, xAxis: { type: 'category', data: c13.weeks.map((w: any) => `W${w.week}`) }, series: [{ name: 'Expected', type: 'line', data: c13.weeks.map((w: any) => w.closing), itemStyle: { color: COLORS.var }, lineStyle: { type: 'dashed', color: COLORS.var } }, ...(c13.conservative ? [{ name: 'If things go worse', type: 'line', data: c13.conservative.weeks.map((w: any) => w.closing), symbol: 'none', lineStyle: { type: 'dotted', color: COLORS.fix } }] : [])] }} />
         {c13.firstShortfallWeek != null ? <p className="warn">On the expected path cash runs short in week {c13.firstShortfallWeek}. Lowest point {inr(c13.minCash)}.</p> : <p>No cash shortfall expected in the next 13 weeks. Lowest point {inr(c13.minCash)}{c13.conservative?.firstShortfallWeek ? `; in the worse case cash runs short in week ${c13.conservative.firstShortfallWeek}` : ''}.</p>}
-        <div className="kpis"><K l="If sales stopped" v={a.runway.months != null ? `${a.runway.months.toFixed(1)} months` : '—'} /><K l="Loan payment cover" v={a.loan.value != null ? `${a.loan.value.toFixed(1)}×` : 'No loan'} /><K l="Next 12 months sales" v={inr(a.forecast.annualSales)} s="forecast" /><K l="Next 12 months profit" v={inr(a.forecast.annualProfit)} s="forecast" /></div>
+        <div className="kpis"><K l="If sales stopped" v={a.runway.months != null ? `${a.runway.months.toFixed(1)} months` : 'n/a'} /><K l="Loan payment cover" v={a.loan.value != null ? `${a.loan.value.toFixed(1)}×` : 'No loan'} /><K l="Next 12 months sales" v={inr(a.forecast.annualSales)} s="forecast" /><K l="Next 12 months profit" v={inr(a.forecast.annualProfit)} s="forecast" /></div>
       </section>
 
       <section className="rp-page">
         <h2>Goals and decisions</h2>
-        {goals.length ? <table className="rp-t"><thead><tr><th>Goal</th><th className="r">Now</th><th className="r">Target</th><th>Status</th></tr></thead><tbody>{goals.map((x) => { const t = gl.data.types.find((y: any) => y.type === x.type); const f = (v: number | null) => v == null ? '—' : t?.unit === 'percent' ? `${v.toFixed(1)}%` : inr(v); return <tr key={x.id}><td>{t?.label}</td><td className="r">{f(x.current)}</td><td className="r">{f(x.target)}</td><td>{x.status === 'reached' ? 'Reached' : x.status === 'on-track' ? 'On track' : x.status === 'behind' ? 'Behind' : 'In progress'}</td></tr>; })}</tbody></table> : <p className="muted">No goals have been set yet.</p>}
+        {goals.length ? <table className="rp-t"><thead><tr><th>Goal</th><th className="r">Now</th><th className="r">Target</th><th>Status</th></tr></thead><tbody>{goals.map((x) => { const t = gl.data.types.find((y: any) => y.type === x.type); const f = (v: number | null) => v == null ? 'n/a' : t?.unit === 'percent' ? `${v.toFixed(1)}%` : inr(v); return <tr key={x.id}><td>{t?.label}</td><td className="r">{f(x.current)}</td><td className="r">{f(x.target)}</td><td>{x.status === 'reached' ? 'Reached' : x.status === 'on-track' ? 'On track' : x.status === 'behind' ? 'Behind' : 'In progress'}</td></tr>; })}</tbody></table> : <p className="muted">No goals have been set yet.</p>}
         <h2 style={{ marginTop: 22 }}>Data quality</h2>
         <ul>
           <li>{rc?.status === 'verified' ? 'All ledger balances rebuilt from vouchers match Tally.' : `${rc?.mismatches?.length ?? 0} ledger balance(s) differ from Tally; see Data & Trust.`}</li>

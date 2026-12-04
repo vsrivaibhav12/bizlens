@@ -66,6 +66,7 @@ export function Workspace({ id, tab, me }: { id: number; tab: string; me: any })
     if (co.loading || an.loading) return <div className="stack24"><Skeleton h={90} /><Skeleton h={260} /><Skeleton h={180} /></div>;
     if (co.error) return <Notice tone="bad">{co.error}</Notice>;
     if (an.error) return <Notice tone="bad">{an.error}</Notice>;
+    if (st.error && ['home', 'costs', 'customers', 'products', 'cash', 'decisions'].includes(def.key)) return <Notice tone="bad">The explanation for this page could not be loaded: {st.error}</Notice>;
     if (!hasData && def.needsData !== false && def.key !== 'home') return <NoData c={co.data} />;
     const C = def.C;
     return <C {...(props as TabProps)} />;

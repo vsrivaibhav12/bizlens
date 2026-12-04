@@ -14,7 +14,7 @@ export function ProfitCosts({ c, a, story, reload }: TabProps) {
   const o = a.owner, be = o.breakEven, pm = (v: number) => v / o.months;
   return <QuestionPage s={s}
     figures={<Strip cols={2} className="lead-first">
-      <Fig label="Sales needed to cover costs" value={be.salesPerMonth ? inr(be.salesPerMonth) : '—'} sub="a month" tone={be.marginOfSafety != null && be.marginOfSafety < 0 ? 'bad' : ''} />
+      <Fig label="Sales needed to cover costs" value={be.salesPerMonth ? inr(be.salesPerMonth) : 'n/a'} sub="a month" tone={be.marginOfSafety != null && be.marginOfSafety < 0 ? 'bad' : ''} />
       <Fig label="Sales" value={inr(pm(o.sales))} sub="a month" onClick={() => trace.figure('revenue', 'Sales')} />
       <Fig label="Fixed costs" value={inr(pm(o.fixed))} sub="a month" />
     </Strip>}
@@ -24,9 +24,9 @@ export function ProfitCosts({ c, a, story, reload }: TabProps) {
         {o.lines.slice(0, 15).map((l: any) => <tr key={l.ledger} onClick={() => trace.ledger(l.ledger)}>
           <td className="nm">{l.ledger}<span className="sm">{l.tags.map((t: string) => tagLabel[t]).filter(Boolean).join(', ') || (l.source === 'manual' ? 'Confirmed by you' : '')}</span></td>
           <td>{l.bucket === 'variable' ? <Tag tone="var">{l.variable < l.amount - 1 ? 'Partly variable' : 'Variable'}</Tag> : <Tag tone="fix">Fixed</Tag>}{l.source === 'auto' && l.confidence < 0.8 && <> <Est title="BizLens guessed this from how the cost moves with sales">Guess</Est></>}</td>
-          <td className="r">{inr(pm(l.amount))}</td><td className="r">{o.sales > 0 ? `${((l.amount / o.sales) * 100).toFixed(1)}%` : '—'}</td>
+          <td className="r">{inr(pm(l.amount))}</td><td className="r">{o.sales > 0 ? `${((l.amount / o.sales) * 100).toFixed(1)}%` : 'n/a'}</td>
         </tr>)}
-      </tbody><tfoot><tr><td colSpan={2}>Total costs{o.stockAdjustment ? ', including stock movement' : ''}</td><td className="r">{inr(pm(o.totalCosts))}</td><td className="r">{o.sales > 0 ? `${((o.totalCosts / o.sales) * 100).toFixed(1)}%` : '—'}</td></tr></tfoot></table></div>
+      </tbody><tfoot><tr><td colSpan={2}>Total costs{o.stockAdjustment ? ', including stock movement' : ''}</td><td className="r">{inr(pm(o.totalCosts))}</td><td className="r">{o.sales > 0 ? `${((o.totalCosts / o.sales) * 100).toFixed(1)}%` : 'n/a'}</td></tr></tfoot></table></div>
     </Panel>
     <CostReview c={c} a={a} reload={reload} />
   </QuestionPage>;
