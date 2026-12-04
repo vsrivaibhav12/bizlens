@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { api } from '../api';
 import { Card, Notice, Spinner, useLoad } from '../ui';
 
+const ROLE: Record<string, string> = { admin: 'Admin', advisor: 'Manager', client: 'Team member' };
+
 export function Team() {
   const users = useLoad<any[]>(() => api('/api/users'), []);
   const cos = useLoad<any[]>(() => api('/api/companies'), []);
@@ -14,7 +16,7 @@ export function Team() {
   };
   return <div className="stack">
     <div className="top"><div><h1>Team &amp; access</h1><div className="sub">Admins see every company. Team members see only the companies you tick.</div></div></div>
-    <Card title="People">{users.loading ? <Spinner /> : <table><thead><tr><th>Name</th><th>Email</th><th>Role</th></tr></thead><tbody>{users.data?.map((u) => <tr key={u.id}><td>{u.name}</td><td>{u.email}</td><td>{u.role}</td></tr>)}</tbody></table>}</Card>
+    <Card title="People">{users.loading ? <Spinner /> : <table><thead><tr><th>Name</th><th>Email</th><th>Role</th></tr></thead><tbody>{users.data?.map((u) => <tr key={u.id}><td>{u.name}</td><td>{u.email}</td><td>{ROLE[u.role] ?? u.role}</td></tr>)}</tbody></table>}</Card>
     <Card title="Add a person"><form className="stack" onSubmit={add}>
       <div className="grid g4">
         <label className="f">Name<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required /></label>

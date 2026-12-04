@@ -12,7 +12,7 @@ export interface HealthItem {
 export interface HealthSection { n: number; key: 'liquidity' | 'discipline' | 'structure' | 'concentration' | 'networth'; title: string; items: HealthItem[] }
 export interface HealthView { overall: { level: Level; label: string }; sections: HealthSection[]; summary: string[] }
 
-const x = (v: number | null | undefined, d = 1) => (v == null || !Number.isFinite(v) ? '—' : v.toFixed(d));
+const x = (v: number | null | undefined, d = 1) => (v == null || !Number.isFinite(v) ? 'n/a' : v.toFixed(d));
 const pctOf = (n: number, d: number) => (d > 0 ? (n / d) * 100 : 0);
 const TAG: Record<Level, string> = { good: 'Healthy', medium: 'Watch', bad: 'At risk', neutral: 'Not tracked' };
 
@@ -25,8 +25,8 @@ export function healthSections(r: Report, thr: Thresholds = DEFAULT_THRESHOLDS):
   /* 1 · liquidity */
   const cr = rate('cashRunway', h.cashRunway, thr);
   const cash = push({
-    id: 'cash', title: 'Cash runway', headline: h.cashRunway != null ? `${x(h.cashRunway)} months` : '—',
-    narrative: `Cash sustains fixed costs for ${h.cashRunway != null ? x(h.cashRunway) : '—'} months.`,
+    id: 'cash', title: 'Cash runway', headline: h.cashRunway != null ? `${x(h.cashRunway)} months` : 'n/a',
+    narrative: `Cash sustains fixed costs for ${h.cashRunway != null ? x(h.cashRunway) : 'n/a'} months.`,
     interpretation: h.cashRunway == null ? '' : h.cashRunway < thr.cashHigh ? 'High short-term liquidity risk. Immediate attention needed.' : h.cashRunway < thr.cashGood ? 'Moderate liquidity position. Consider building cash reserves.' : 'Comfortable cash position to handle operations.',
     ...tag(cr.level, cr.label), facts: [{ label: 'Cash & bank', value: fmtInr(bs.cash) }, { label: 'Monthly outflow', value: fmtInr(h.stressOutflow) }],
     ratio: h.cashRunway != null ? { value: h.cashRunway, of: 10 } : undefined
@@ -36,7 +36,7 @@ export function healthSections(r: Report, thr: Thresholds = DEFAULT_THRESHOLDS):
     id: 'wc', title: 'Working capital', headline: fmtInr(bs.wc),
     narrative: bs.wc < 0 ? (h.wcIntentional ? `Negative working capital of ${fmtInr(bs.wc)} indicates strategic use of supplier credit.` : `Negative working capital of ${fmtInr(bs.wc)} may require attention.`)
       : bs.wcSalesRatio > thr.wcSalesHigh ? 'A significant portion of cash is locked in receivables and inventory.' : bs.wcSalesRatio > thr.wcSalesMed ? 'Moderate working capital tied up in operations.' : 'Working capital is well managed relative to sales.',
-    interpretation: bs.wc < 0 ? (h.wcIntentional ? 'The business is using supplier financing to fund operations — a sign of a strong cash cycle.' : 'Payables exceed receivables and inventory. Check whether this is intended supplier credit or cash-flow pressure.')
+    interpretation: bs.wc < 0 ? (h.wcIntentional ? 'The business is using supplier financing to fund operations, a sign of a strong cash cycle.' : 'Payables exceed receivables and inventory. Check whether this is intended supplier credit or cash-flow pressure.')
       : bs.wcSalesRatio > thr.wcSalesHigh ? 'Working capital requirements are high and may strain liquidity.' : bs.wcSalesRatio > thr.wcSalesMed ? 'Monitor receivables and inventory levels.' : 'Cash conversion cycle appears efficient.',
     ...tag(wcLevel), facts: [{ label: 'Receivables', value: fmtInr(bs.ar) }, { label: 'Inventory', value: fmtInr(bs.inv) }, { label: 'Payables', value: fmtInr(bs.ap) }, { label: 'Net', value: fmtInr(bs.wc) }]
   });
@@ -45,7 +45,7 @@ export function healthSections(r: Report, thr: Thresholds = DEFAULT_THRESHOLDS):
   const ageItem = (kind: 'AR' | 'AP'): HealthItem => {
     const g = kind === 'AR' ? h.arAgeing : h.apAgeing;
     const name = kind === 'AR' ? 'Receivables' : 'Payables';
-    if (!g) return push({ id: kind.toLowerCase(), title: name, headline: '—', narrative: `${name} ageing is not available.`, interpretation: kind === 'AR' ? 'Without ageing, overdue collections cannot be seen.' : 'Without ageing, supplier-relationship risk cannot be assessed.', ...tag('neutral'), facts: [] });
+    if (!g) return push({ id: kind.toLowerCase(), title: name, headline: 'n/a', narrative: `${name} ageing is not available.`, interpretation: kind === 'AR' ? 'Without ageing, overdue collections cannot be seen.' : 'Without ageing, supplier-relationship risk cannot be assessed.', ...tag('neutral'), facts: [] });
     const total = g.d0_30 + g.d31_60 + g.d61_90 + g.d90p;
     const o90 = pctOf(g.d90p, total), o60 = pctOf(g.d61_90, total), a60 = pctOf(g.d61_90 + g.d90p, total);
     let level: Level, interp: string;
@@ -65,14 +65,14 @@ export function healthSections(r: Report, thr: Thresholds = DEFAULT_THRESHOLDS):
   /* 3 · structure */
   const dr = rate('deRatio', h.deRatio, thr, { isDebtFree: h.isDebtFree });
   const lev = push({
-    id: 'leverage', title: 'Leverage (debt ÷ equity)', headline: h.deRatio != null ? `${x(h.deRatio, 2)}×` : h.isDebtFree ? '0×' : '—',
+    id: 'leverage', title: 'Leverage (debt ÷ equity)', headline: h.deRatio != null ? `${x(h.deRatio, 2)}×` : h.isDebtFree ? '0×' : 'n/a',
     narrative: h.isDebtFree ? 'The business is free from debt obligations.' : h.deRatio == null ? 'Unable to calculate leverage.' : h.deRatio < thr.deHigh ? 'Strong equity base relative to debt.' : h.deRatio <= thr.deLow ? 'Moderate financial leverage.' : 'Highly leveraged with significant debt.',
     interpretation: h.isDebtFree ? 'Zero debt gives maximum flexibility and removes default risk. A position of strength.' : h.deRatio == null ? '' : h.deRatio < thr.deHigh ? 'Low financial risk with good flexibility.' : h.deRatio <= thr.deLow ? 'Debt is manageable but reduces flexibility.' : 'High financial risk. Prioritise reducing debt.',
     ...tag(dr.level, dr.label), facts: [{ label: 'Debt', value: fmtInr(bs.totalDebt) }, { label: 'Equity', value: fmtInr(bs.eq) }]
   });
   const ic = rate('icr', h.icr, thr, { isInterestFree: h.isInterestFree });
   const icr = push({
-    id: 'icr', title: 'Interest cover', headline: h.icr != null ? `${x(h.icr)}×` : h.isInterestFree ? 'No interest' : '—',
+    id: 'icr', title: 'Interest cover', headline: h.icr != null ? `${x(h.icr)}×` : h.isInterestFree ? 'No interest' : 'n/a',
     narrative: h.isInterestFree ? 'The business has no interest obligations.' : h.icr == null ? 'Unable to calculate interest cover.' : h.icr < thr.icrHigh ? 'Operating profit barely covers interest.' : h.icr < thr.icrLow ? 'Operating profit covers interest with a limited buffer.' : 'Operating profit comfortably covers interest.',
     interpretation: h.isInterestFree ? 'No interest expense means operating profit is fully retained.' : h.icr == null ? '' : h.icr < thr.icrHigh ? 'High refinancing and default risk. Urgent attention needed.' : h.icr < thr.icrLow ? 'Moderate debt-servicing comfort. Monitor closely.' : 'Good debt-servicing capacity. Low default risk.',
     ...tag(ic.level, ic.label), facts: [{ label: 'Operating profit / month', value: fmtInr(m.opProfit) }, { label: 'Interest / month', value: fmtInr(m.INTm) }]
@@ -81,7 +81,7 @@ export function healthSections(r: Report, thr: Thresholds = DEFAULT_THRESHOLDS):
   /* 4 · concentration */
   const conc = (id: string, title: string, v: number | null, what: string, who: string): HealthItem => {
     const c = rate('concentration', v, thr);
-    return push({ id, title, headline: v != null ? `${x(v, 0)}% from top 3` : '—', narrative: v != null ? `${what} is ${v > thr.concHigh ? 'heavily' : 'moderately'} concentrated (${x(v)}% from top ${who}).` : `${title} data not available.`,
+    return push({ id, title, headline: v != null ? `${x(v, 0)}% from top 3` : 'n/a', narrative: v != null ? `${what} is ${v > thr.concHigh ? 'heavily' : 'moderately'} concentrated (${x(v)}% from top ${who}).` : `${title} data not available.`,
       interpretation: v != null ? (v > thr.concHigh ? (id === 'cust' ? 'Losing a major customer could materially hurt operations.' : 'A supplier disruption could significantly affect operations.') : `${id === 'cust' ? 'Customer' : 'Supplier'} base shows reasonable diversification.`) : 'Dependency risk cannot be assessed.',
       ...tag(c.level, c.label), facts: [], ratio: v != null ? { value: v, of: 100 } : undefined });
   };
@@ -96,7 +96,7 @@ export function healthSections(r: Report, thr: Thresholds = DEFAULT_THRESHOLDS):
   else if (eq <= 0 || ratio == null) { nNarr = `Real net worth of ${fmtInr(nw)}.`; nInt = 'Cannot compare with equity (equity is zero or negative).'; nLevel = 'medium'; }
   else if (nw < eq * 0.975) { nNarr = `Real net worth (${fmtInr(nw)}) is below invested equity (${fmtInr(eq)}).`; nInt = `A ${Math.abs(ratio).toFixed(1)}% gap from equity suggests some value erosion. It may recover with better profitability.`; nLevel = 'medium'; }
   else if (nw <= eq * 1.025) { nNarr = `Real net worth (${fmtInr(nw)}) is at par with invested equity.`; nInt = 'Capital is preserved. There is room to build value through profitable operations.'; nLevel = 'good'; }
-  else { nNarr = `Real net worth (${fmtInr(nw)}) exceeds equity by ${ratio.toFixed(1)}%.`; nInt = ratio < 25 ? 'Modest value creation above invested capital.' : ratio < 50 ? 'Healthy value creation beyond the original investment.' : 'Strong value creation — the original investment has multiplied.'; nLevel = 'good'; }
+  else { nNarr = `Real net worth (${fmtInr(nw)}) exceeds equity by ${ratio.toFixed(1)}%.`; nInt = ratio < 25 ? 'Modest value creation above invested capital.' : ratio < 50 ? 'Healthy value creation beyond the original investment.' : 'Strong value creation, the original investment has multiplied.'; nLevel = 'good'; }
   const net = push({ id: 'networth', title: 'Real net worth', headline: fmtInr(nw), narrative: nNarr, interpretation: nInt, ...tag(nLevel), facts: [{ label: 'Cash', value: fmtInr(bs.cash) }, { label: 'Inventory', value: fmtInr(bs.inv) }, { label: 'Receivables', value: fmtInr(bs.ar) }, { label: 'Fixed assets', value: fmtInr(bs.realisableFA) }, { label: 'Liabilities', value: fmtInr(bs.totalLiabilities) }, { label: 'Equity', value: fmtInr(bs.eq) }] });
 
   const bad = risks.filter((l) => l === 'bad').length, med = risks.filter((l) => l === 'medium').length;

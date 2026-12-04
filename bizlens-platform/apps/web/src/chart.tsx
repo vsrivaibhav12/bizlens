@@ -15,10 +15,9 @@ const axisText = { color: '#5d6b82', fontSize: 11.5 };
 
 export function short(v: number) {
   const a = Math.abs(v), s = v < 0 ? '−' : '';
-  if (a >= 1e7) return `${s}${(a / 1e7).toFixed(1)}Cr`;
-  if (a >= 1e5) return `${s}${(a / 1e5).toFixed(1)}L`;
-  if (a >= 1e3) return `${s}${(a / 1e3).toFixed(0)}k`;
-  return `${s}${Math.round(a)}`;
+  if (a >= 1e7) return `${s}₹${+(a / 1e7).toFixed(1)} Cr`;
+  if (a >= 1e5) return `${s}₹${+(a / 1e5).toFixed(1)} L`;
+  return `${s}₹${Math.round(a).toLocaleString('en-IN')}`;
 }
 
 export function Chart({ option, height = 280, svg = false, width, onClick, label }: { option: any; height?: number; svg?: boolean; width?: number; onClick?: (p: any) => void; label?: string }) {

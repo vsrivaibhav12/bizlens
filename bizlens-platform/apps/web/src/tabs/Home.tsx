@@ -37,5 +37,5 @@ export function Home({ c, story, reload }: TabProps) {
       </Strip>
       {g.goal && <div className="goal-line"><span className="muted">Your goal: {g.goal.title}</span><Progress value={g.goal.progress} /></div>}
     </>}
-    chart={complete >= 4 ? <><h3 className="chart-t">Sales and profit by month</h3><Chart height={260} option={trend} label="Monthly sales and profit" /></> : undefined} />;
+    chart={complete >= 4 ? <><h3 className="chart-t">Sales and profit by month</h3><p className="sub chart-n">Grey is sales, green is profit. The dashed line is zero.</p><Chart height={260} option={trend} label="Monthly sales and profit" /></> : undefined} />;
 }

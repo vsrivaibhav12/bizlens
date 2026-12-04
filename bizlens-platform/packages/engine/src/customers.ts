@@ -30,7 +30,7 @@ export interface InvoiceOutcome { due: string; closedOn: string | null; amount: 
 export interface CustomerAnalysis {
   outcomes: InvoiceOutcome[];
   rows: CustomerRow[];
-  concentration: { top1: number; top3: number; top5: number };
+  concentration: { top1: number; top3: number; top5: number; count: number };
   totalOutstanding: number; totalOverdue: number;
   /** sales not attributed to a named customer (cash / counter sales), included in the concentration denominator */
   unattributedSales: number; totalSales: number;
@@ -197,7 +197,7 @@ export function analyseCustomers(ix: BooksIndex, from: string, to: string, opts:
 
   return {
     outcomes, unattributedSales, totalSales, reconciliation,
-    rows, concentration: { top1: top(1), top3: top(3), top5: top(5) }, totalOutstanding, totalOverdue, findings,
+    rows, concentration: { top1: top(1), top3: top(3), top5: top(5), count: rows.length }, totalOutstanding, totalOverdue, findings,
     note: 'Days-to-pay come from Tally bill references where they exist; receipts without a reference are matched to the oldest open invoice (FIFO) and marked as estimated. Margins use item purchase cost when stock items are recorded, else the business-wide variable-cost ratio.'
   };
 }

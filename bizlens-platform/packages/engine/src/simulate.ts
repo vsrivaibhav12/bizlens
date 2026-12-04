@@ -153,7 +153,7 @@ export function simulate(base: SimBase, decisions: Decision[], horizon = 12): Si
     verdict: '', notes: ['Tax follows your current effective rate on profit before tax.', 'Working capital follows current DSO/DIO/DPO; sales changes scale receivables, stock and payables proportionally.']
   };
   const worse = minScenario < 0 && minOf(b.cash) >= 0;
-  result.verdict = decisions.length === 0 ? 'No decisions applied — this is the run-rate baseline.'
+  result.verdict = decisions.length === 0 ? 'No decisions applied. This is the run-rate baseline.'
     : `Over 12 months profit changes by ${fmtInr(profit12.delta)} and closing cash by ${fmtInr(result.summary.cashEnd.delta)}.` + (worse ? ` Warning: cash dips to ${fmtInr(minScenario)} in month ${result.summary.minCash.month}.` : minScenario < 0 ? ` Cash is negative in month ${result.summary.minCash.month}.` : '');
   return result;
 }
@@ -238,6 +238,6 @@ export function planGoal(base: SimBase, targetAnnualProfit: number, history: { m
   }
   const message = gap <= 0 ? `Run-rate profit of ${fmtInr(current)} already meets the ${fmtInr(targetAnnualProfit)} target.`
     : plan?.feasible ? `To add ${fmtInr(gap)} a year, no single lever is easy, but combining all four within historically realistic limits gets there.`
-      : `Even using every lever at its realistic limit leaves ${fmtInr(plan?.shortfall ?? gap)} uncovered — the target needs a structural change (new product/market or capacity).`;
+      : `Even using every lever at its realistic limit leaves ${fmtInr(plan?.shortfall ?? gap)} uncovered. The target needs a structural change (new product/market or capacity).`;
   return { currentAnnualProfit: current, target: targetAnnualProfit, gap, levers, plan, message };
 }

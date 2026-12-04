@@ -50,7 +50,7 @@ export async function runSync(opts = {}) {
     if (last.ok) return last;
     const retryable = last.reasons?.some((r) => r.code === 'source-changed');
     if (!retryable || attempt === 2) break;
-    log('Tally changed while reading — reading again.');
+    log('Tally changed while reading. Reading again.');
   }
   const err = new Error('Not published: ' + (last.reasons ?? []).map((r) => r.message).join(' '));
   err.reasons = last.reasons;
@@ -108,7 +108,7 @@ async function runPass({ company: co = config.companies[0], log = () => {}, toda
     note.push(`${sent} vouchers`);
     if (r.tallyReportedCount !== null) note.push(`Tally reports ${r.tallyReportedCount}`);
     if (r.countMatch === false) note.push('WARNING: voucher count differs from Tally');
-    if (r.sourceChangedDuringFetch) note.push('WARNING: Tally data changed while reading — re-sync recommended');
+    if (r.sourceChangedDuringFetch) note.push('WARNING: Tally data changed while reading. A new sync is recommended');
     if (r.periodCovered?.gaps?.length) note.push(`WARNING: ${r.periodCovered.gaps.length} date gap(s) not read`);
     if (unidentified) note.push(`${unidentified} voucher(s) skipped (no id/date)`);
     const verification = {

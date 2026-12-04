@@ -26,7 +26,7 @@ export function CashOutlook({ c, a, story, reload }: TabProps) {
       <Fig label="Cash and bank" value={inr(rw.cash)} onClick={() => trace.figure('cash', 'Cash and bank')} sub={`as of ${dateLabel(c13.asOf)}`} />
       <Fig label="Loan payment cover" value={ln.value != null ? `${ln.value.toFixed(1)}×` : 'No loan'} tone={ln.value != null && ln.value < 1.25 ? 'warn' : ''} sub={ln.value != null ? `Earnings ${inr(ln.earnings)} vs payments ${inr(ln.obligations)}` : undefined} />
     </Strip>}
-    chart={line ? <><h3 className="chart-t">Cash at week end</h3><Chart height={280} option={line} label="Expected cash at the end of each of the next 13 weeks" /></> : undefined}>
+    chart={line ? <><h3 className="chart-t">Cash at week end</h3><p className="sub chart-n">Expected cash after collections and payments, week by week.</p><Chart height={280} option={line} label="Expected cash at the end of each of the next 13 weeks" /></> : undefined}>
     {c13.topCollectionRisks.length > 0 && <Panel flush title="Money you expect but may not get on time">
       <div className="scroll"><table className="dt"><thead><tr><th>Customer</th><th className="r">Amount</th><th>Expected</th></tr></thead><tbody>
         {c13.topCollectionRisks.slice(0, 5).map((r: any) => <tr key={r.customer} onClick={() => trace.ledger(r.customer)}><td className="nm">{r.customer}</td><td className="r">{inr(r.amount)}</td><td>{dateLabel(r.expected)}</td></tr>)}

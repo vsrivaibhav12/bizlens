@@ -58,7 +58,7 @@ export function DataTrust({ a, c, staff: _staff, reload }: TabProps) {
       {c.syncs?.length ? <div className="scroll"><table className="dt plainrows"><thead><tr><th>Started</th><th>Result</th><th>Window</th><th className="r">Vouchers</th><th>Checked</th></tr></thead><tbody>
         {c.syncs.map((s: any) => { const v = s.verification; return <tr key={s.id}><td>{ago(s.started_at)}</td><td><Tag tone={s.status === 'ok' ? 'good' : s.status === 'rejected' || s.status === 'failed' ? 'bad' : ''}>{s.status === 'ok' ? 'Published' : s.status === 'rejected' ? 'Not published' : s.status === 'running' ? 'Reading' : s.status}</Tag></td>
           <td className="small">{dateLabel(s.window_from)} to {dateLabel(s.window_to)}</td><td className="r">{s.vouchers}</td>
-          <td className="small muted">{v ? `${v.sentVouchers?.toLocaleString('en-IN') ?? '?'} sent${v.tallyCount != null ? ` of ${v.tallyCount.toLocaleString('en-IN')} in Tally` : ''}${v.gaps ? `, ${v.gaps} gaps` : ''}` : s.note}</td></tr>; })}
+          <td className="small muted">{v ? `${v.sentVouchers?.toLocaleString('en-IN') ?? '?'} sent${v.tallyCount != null ? ` of ${v.tallyCount.toLocaleString('en-IN')} in Tally` : ''}${Array.isArray(v.gaps) ? (v.gaps.length ? `, ${v.gaps.length} gap${v.gaps.length > 1 ? 's' : ''}` : '') : v.gaps ? `, ${v.gaps} gaps` : ''}` : s.note}</td></tr>; })}
       </tbody></table></div> : <Empty2 title="Nothing read yet">Connect the agent below to read your books.</Empty2>}
       <p className="sub" style={{ padding: '0 18px 14px' }}>Each read is held back until it is complete and checked against Tally's own counts. If anything is missing it is rejected, and you keep seeing the last complete read.</p>
     </Panel>}

@@ -60,7 +60,7 @@ export function bankReadiness(ix: BooksIndex, from: string, to: string, p: BankP
 
   const findings: Finding[] = [];
   if (dscr != null && dscr < 1.25) {
-    findings.push({ id: 'bank-dscr', area: 'bank', severity: dscr < 1 ? 'critical' : 'warning', title: `DSCR is ${dscr.toFixed(2)}× — lenders look for 1.25× or more`, impact: Math.max(0, obligations * 1.25 - ebitda) * annualFactor, detail: `Operating cash earnings of ${fmtInr(ebitda)} against interest + repayments of ${fmtInr(obligations)}.`, action: 'Improve profitability or restructure repayments before approaching the bank.' });
+    findings.push({ id: 'bank-dscr', area: 'bank', severity: dscr < 1 ? 'critical' : 'warning', title: `DSCR is ${dscr.toFixed(2)}×, lenders look for 1.25× or more`, impact: Math.max(0, obligations * 1.25 - ebitda) * annualFactor, detail: `Operating cash earnings of ${fmtInr(ebitda)} against interest + repayments of ${fmtInr(obligations)}.`, action: 'Improve profitability or restructure repayments before approaching the bank.' });
   }
   if (sanctioned != null && utilised > 0 && utilised / sanctioned > 0.9) {
     findings.push({ id: 'bank-util', area: 'bank', severity: 'warning', title: `Working-capital limit is ${Math.round((utilised / sanctioned) * 100)}% utilised`, impact: 0, detail: `Utilised ${fmtInr(utilised)} of ${fmtInr(sanctioned)} sanctioned. Drawing power supports ${fmtInr(dp)}.`, action: 'Ask for enhancement or reduce stock/debtors.' });

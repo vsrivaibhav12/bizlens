@@ -207,7 +207,7 @@ function cash(b: Bundle): PageStory {
   if (c.collectionsAtRisk > 0) meaning.push(line(`${fmtInr(c.collectionsAtRisk)} of expected collections may arrive late.`, [fig('collectionsAtRisk', b)], 'warn'));
   const dp = b.bank.drawingPower;
   if (dp.headroom != null) meaning.push(line(`Your bank limit leaves ${fmtInr(dp.headroom)} unused.`, [fig('headroom', b)]));
-  if (b.loan.value != null) meaning.push(line(`Earnings cover loan payments ${b.loan.value.toFixed(2)} times.`, [fig('loanCover', b)], b.loan.value < 1.25 ? 'warn' : 'good'));
+  if (b.loan.value != null) meaning.push(line(`Earnings cover loan payments ${b.loan.value.toFixed(1)} times.`, [fig('loanCover', b)], b.loan.value < 1.25 ? 'warn' : 'good'));
 
   const lowest = Math.min(c.minCash, c.conservative?.minCash ?? c.minCash);
   const actions: StoryAction[] = [];

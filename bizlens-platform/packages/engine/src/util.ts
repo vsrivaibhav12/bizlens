@@ -90,12 +90,11 @@ export function normal(r: () => number): number {
 }
 
 export const fmtInr = (n: number): string => {
-  if (!isFinite(n)) return '—';
+  if (!Number.isFinite(n)) return 'n/a';
   const a = Math.abs(n);
   const s = n < 0 ? '−' : '';
   if (a >= 1e7) return `${s}₹${(a / 1e7).toFixed(2)} Cr`;
   if (a >= 1e5) return `${s}₹${(a / 1e5).toFixed(2)} L`;
-  if (a >= 1e3) return `${s}₹${(a / 1e3).toFixed(1)} K`;
-  return `${s}₹${Math.round(a)}`;
+  return `${s}₹${Math.round(a).toLocaleString('en-IN')}`;
 };
-export const fmtPct = (r: number, d = 1) => (isFinite(r) ? `${(r * 100).toFixed(d)}%` : '—');
+export const fmtPct = (r: number, d = 1) => (isFinite(r) ? `${(r * 100).toFixed(d)}%` : 'n/a');

@@ -197,7 +197,7 @@ export async function buildApp(db: Db, opts: { webDir?: string } = {}): Promise<
     if (c.source !== 'tally') throw fail(400, 'Only Tally companies use the agent.');
     const t = newAgentToken();
     await db.query('INSERT INTO agent_tokens (company_id, token_hash, label) VALUES ($1,$2,$3)', [c.id, hashToken(t), str((req.body as any)?.label ?? 'Office PC', 'label', 60)]);
-    return { token: t, note: 'Copy this now — it is shown only once.' };
+    return { token: t, note: 'Copy this now. It is shown only once.' };
   });
   /* ── pairing: a short code shown in BizLens, typed once into the agent's setup page ── */
   app.post('/api/companies/:id/pairing-code', { preHandler: authUser }, async (req) => {

@@ -105,7 +105,7 @@ export function analyseTally(books: Books, opts: AnalyseOptions = {}): { ix: Boo
   const findings: Finding[] = rank([
     ...classicFindings(report, thr), ...cashBridgeFindings(bridge), ...customers.findings, ...products.findings,
     ...leakage, ...stock.findings, ...bank.findings, ...cash13.findings, ...fc.findings,
-    ...(rec.status === 'differences' ? [{ id: 'data-mismatch', area: 'data', severity: 'warning' as const, title: `${rec.mismatches.length} ledger balance${rec.mismatches.length > 1 ? 's differ' : ' differs'} from Tally`, impact: 0, detail: 'Recomputed closing balances do not match Tally for some ledgers — see Data & Trust.' }] : [])
+    ...(rec.status === 'differences' ? [{ id: 'data-mismatch', area: 'data', severity: 'warning' as const, title: `${rec.mismatches.length} ledger balance${rec.mismatches.length > 1 ? 's differ' : ' differs'} from Tally`, impact: 0, detail: 'Recomputed closing balances do not match Tally for some ledgers, see Data & Trust.' }] : [])
   ]);
 
   const salesM = monthly.sales;

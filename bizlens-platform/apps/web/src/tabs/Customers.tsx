@@ -21,7 +21,7 @@ export function Customers({ a, story }: TabProps) {
     figures={cu.rows.length > 0 ? <Strip cols={2} className="lead-first">
       <Fig label="Owed to you" value={inr(cu.totalOutstanding)} sub={rec.matched ? 'Matches your receivable ledgers' : `Differs from ledgers by ${inr(Math.abs(rec.difference))}`} onClick={() => trace.figure('receivables', 'Owed to you')} />
       <Fig label="Past due" value={inr(cu.totalOverdue)} tone={cu.totalOverdue > cu.totalOutstanding * 0.4 ? 'warn' : ''} sub={cu.totalOutstanding > 0 ? `${Math.round((cu.totalOverdue / cu.totalOutstanding) * 100)}% of what is owed` : undefined} />
-      <Fig label="Top 5 customers" value={pct(cu.concentration.top5, 0)} sub="of sales" tone={cu.concentration.top5 > 0.7 ? 'warn' : ''} />
+      <Fig label={cu.concentration.count >= 5 ? 'Top 5 customers' : `All ${cu.concentration.count} customers`} value={pct(cu.concentration.count >= 5 ? cu.concentration.top5 : 1, 0)} sub="of sales" tone={cu.concentration.count >= 5 && cu.concentration.top5 > 0.7 ? 'warn' : ''} />
     </Strip> : undefined}
     chart={s.pie && cu.rows.length > 0 ? <Pie title={s.pie.title} slices={s.pie.slices} /> : undefined}>
     {!rec.matched && <Notice tone="warn">Customer dues add up to {inr(rec.computed)} but your receivable ledgers show {inr(rec.ledgerBalance)}. The gap is usually advances or opening balances not matched to bills.</Notice>}

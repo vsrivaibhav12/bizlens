@@ -54,7 +54,7 @@ export function cashBridge(ix: BooksIndex, from: string, to: string, overrides: 
   ];
   const explained = steps.slice(1).reduce((t, s) => t + s.amount, 0);
   const residual = cashChange - explained;
-  if (Math.abs(residual) > 1) steps.push({ key: 'res', label: 'Unreconciled difference', amount: residual, kind: 'other', hint: 'Books do not fully reconcile — check the Data tab' });
+  if (Math.abs(residual) > 1) steps.push({ key: 'res', label: 'Unreconciled difference', amount: residual, kind: 'other', hint: 'Books do not fully reconcile. Check Data and trust.' });
   steps.push({ key: 'close', label: 'Closing cash & bank', amount: closingCash, kind: 'end' });
 
   const wcTotal = -dAR - dInv - dOCA + dAP + dOCL;
@@ -62,7 +62,7 @@ export function cashBridge(ix: BooksIndex, from: string, to: string, overrides: 
   const headline = pl.netProfit > 0 && cashChange < pl.netProfit * 0.5
     ? `Profit was ${fmtInr(pl.netProfit)}, but cash moved only ${fmtInr(cashChange)}. The biggest drain: ${biggest?.label.toLowerCase() ?? 'working capital'} (${fmtInr(biggest?.amount ?? 0)}).`
     : pl.netProfit <= 0 && cashChange >= 0
-      ? `Books show a loss of ${fmtInr(-pl.netProfit)}, yet cash grew by ${fmtInr(cashChange)} — funded by ${wcTotal > 0 ? 'working-capital release' : 'financing'}, which is not sustainable.`
+      ? `Books show a loss of ${fmtInr(-pl.netProfit)}, yet cash grew by ${fmtInr(cashChange)}, funded by ${wcTotal > 0 ? 'working-capital release' : 'financing'}, which is not sustainable.`
       : `Profit of ${fmtInr(pl.netProfit)} turned into a cash change of ${fmtInr(cashChange)}.`;
   return { from, to, openingCash, closingCash, steps, profit: pl.netProfit, cashChange, residual, headline };
 }

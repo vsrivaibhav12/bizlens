@@ -75,7 +75,7 @@ export function classifyCosts(ix: BooksIndex, from: string, to: string, override
       } else if (prior === 'variable' && corr >= 0.35) {
         cls = 'variable'; varShare = 1; confidence = conf * 0.8; reason = `Name suggests variable and sales correlation is ${corr.toFixed(2)}`;
       } else {
-        cls = prior; varShare = prior === 'variable' ? 1 : 0; confidence = conf * 0.6; reason = 'Mixed signals — name-based default, please confirm';
+        cls = prior; varShare = prior === 'variable' ? 1 : 0; confidence = conf * 0.6; reason = 'Mixed signals. Name-based default, please confirm';
       }
     }
     draft.push({ ledger, kind, cls, varShare, confidence, reason, source: 'auto', total, slope, intercept, corr });

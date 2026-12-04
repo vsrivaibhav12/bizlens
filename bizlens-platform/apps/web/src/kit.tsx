@@ -75,7 +75,7 @@ export function QuestionPage({ s, figures, chart, children, actions }: { s: Page
       <ul className="acts">{s.actions.map((a, i) => {
         const href = go(a.page);
         return <li key={i}>{href ? <a href={href} className="act-t">{a.text}</a> : <span className="act-t">{a.text}</span>}
-          {a.impactPerYear != null && <span className="act-v num" title={a.basis}>about {inr(a.impactPerYear)}</span>}</li>;
+          {a.impactPerYear != null && <span className="act-v num" title={a.basis}>about {inr(a.impactPerYear)} a year</span>}</li>;
       })}</ul>
     </Panel>}
     {children}

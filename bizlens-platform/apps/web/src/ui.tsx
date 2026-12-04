@@ -65,7 +65,7 @@ function LedgerTrace({ companyId, name, range }: { companyId: number; name: stri
     <div className="scroll"><table><thead><tr><th>Date</th><th>Type</th><th>No.</th><th>Against</th><th className="r">Amount</th></tr></thead><tbody>
       {data.vouchers.map((v: any) => <tr key={v.id} className="click" onClick={() => t.voucher(v.id)}><td>{dateLabel(v.date)}</td><td>{v.type}</td><td>{v.number}</td><td className="small">{(v.counter ?? []).slice(0, 2).join(', ')}</td><td className="r"><Money v={flip * v.amount} full /></td></tr>)}
     </tbody></table></div>
-    <div className="row"><button className="btn small" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 50))}>Previous</button><span className="sub grow center">{offset + 1}–{Math.min(data.count, offset + 50)} of {data.count}</span><button className="btn small" disabled={offset + 50 >= data.count} onClick={() => setOffset(offset + 50)}>Next</button></div>
+    <div className="row"><button className="btn small" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 50))}>Previous</button><span className="sub grow center">{offset + 1} to {Math.min(data.count, offset + 50)} of {data.count}</span><button className="btn small" disabled={offset + 50 >= data.count} onClick={() => setOffset(offset + 50)}>Next</button></div>
   </div>;
 }
 function ItemTraceView({ companyId, name, range }: { companyId: number; name: string; range: { from?: string; to?: string } }) {
@@ -79,7 +79,7 @@ function ItemTraceView({ companyId, name, range }: { companyId: number; name: st
     <div className="scroll"><table><thead><tr><th>Date</th><th>Type</th><th>No.</th><th>Party</th><th className="r">Qty</th><th className="r">Rate</th><th className="r">Amount</th></tr></thead><tbody>
       {data.vouchers.map((v: any, i: number) => <tr key={v.id + i} className="click" onClick={() => t.voucher(v.id)}><td>{dateLabel(v.date)}</td><td>{v.type}</td><td>{v.number}</td><td className="small">{v.party ?? 'n/a'}</td><td className="r">{v.qty.toLocaleString('en-IN')}</td><td className="r">{inrFull(v.rate)}</td><td className="r">{inrFull(v.amount)}</td></tr>)}
     </tbody></table></div>
-    <div className="row"><button className="btn small" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 50))}>Previous</button><span className="sub grow center">{data.count ? offset + 1 : 0}–{Math.min(data.count, offset + 50)} of {data.count}</span><button className="btn small" disabled={offset + 50 >= data.count} onClick={() => setOffset(offset + 50)}>Next</button></div>
+    <div className="row"><button className="btn small" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 50))}>Previous</button><span className="sub grow center">{data.count ? offset + 1 : 0} to {Math.min(data.count, offset + 50)} of {data.count}</span><button className="btn small" disabled={offset + 50 >= data.count} onClick={() => setOffset(offset + 50)}>Next</button></div>
   </div>;
 }
 function FigureTrace({ companyId, k, range }: { companyId: number; k: string; range: { from?: string; to?: string } }) {

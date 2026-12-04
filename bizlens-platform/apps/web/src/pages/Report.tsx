@@ -22,7 +22,7 @@ export function Report({ id, query, me }: { id: number; query: URLSearchParams; 
   useEffect(() => {
     if (!ready) return;
     const prev = document.title;
-    document.title = `BizLens – ${co.data.name}${an.data.from ? ` – ${an.data.from} to ${an.data.to}` : ''}`.replace(/[\\/:*?"<>|]/g, '-');
+    document.title = `BizLens - ${co.data.name}${an.data.from ? ` - ${an.data.from} to ${an.data.to}` : ''}`.replace(/[\\/:*?"<>|]/g, '-');
     return () => { document.title = prev; };
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -38,7 +38,7 @@ export function Report({ id, query, me }: { id: number; query: URLSearchParams; 
   const o = a.owner, om = a.ownerMonthly, rc = a.reconcile, g = h.glance, cu = a.customers, st = a.stock, pr = a.products, c13 = a.cash13;
   const pm = (v: number) => v / o.months;
   const goals: any[] = (gl.data?.goals ?? []).filter((x: any) => x.state === 'active');
-  const period = `${dateLabel(a.from)} – ${dateLabel(a.to)}`;
+  const period = `${dateLabel(a.from)} to ${dateLabel(a.to)}`;
   const concerns = [...(h.attention ?? [])];
   const steps = [{ name: 'Sales', value: o.sales, color: COLORS.grey, total: true }, { name: 'Variable costs', value: -o.variable, color: COLORS.var }, { name: 'Contribution', value: o.contribution, color: COLORS.brand, total: true }, { name: 'Fixed costs', value: -o.fixed, color: COLORS.fix }, ...(o.otherIncome ? [{ name: 'Other income', value: o.otherIncome, color: COLORS.other }] : []), ...(o.tax ? [{ name: 'Tax', value: -o.tax, color: COLORS.tax }] : []), { name: 'Profit', value: o.profit, color: o.profit >= 0 ? COLORS.profit : COLORS.red, total: true }];
 
@@ -96,7 +96,7 @@ export function Report({ id, query, me }: { id: number; query: URLSearchParams; 
 
       <section className="rp-page">
         <h2>Customers</h2>
-        <div className="kpis"><K l="Owed to you" v={inr(cu.totalOutstanding)} s={cu.reconciliation.matched ? 'matches receivable ledgers' : `differs from ledgers by ${inr(Math.abs(cu.reconciliation.difference))}`} /><K l="Past due" v={inr(cu.totalOverdue)} /><K l="Biggest customer" v={pct(cu.concentration.top1, 0)} s="of sales" /><K l="Top 5 customers" v={pct(cu.concentration.top5, 0)} s="of sales" /></div>
+        <div className="kpis"><K l="Owed to you" v={inr(cu.totalOutstanding)} s={cu.reconciliation.matched ? 'matches receivable ledgers' : `differs from ledgers by ${inr(Math.abs(cu.reconciliation.difference))}`} /><K l="Past due" v={inr(cu.totalOverdue)} /><K l="Biggest customer" v={pct(cu.concentration.top1, 0)} s="of sales" /><K l={cu.concentration.count >= 5 ? 'Top 5 customers' : `All ${cu.concentration.count} customers`} v={pct(cu.concentration.count >= 5 ? cu.concentration.top5 : 1, 0)} s="of sales" /></div>
         <h3>Largest customers</h3>
         <table className="rp-t"><thead><tr><th>Customer</th><th className="r">Sales</th><th className="r">Pays in</th><th className="r">Owes</th><th className="r">Worth after waiting</th></tr></thead><tbody>
           {[...cu.rows].sort((x: any, y: any) => y.sales - x.sales).slice(0, 10).map((x: any) => <tr key={x.name}><td>{x.name}</td><td className="r">{inr(x.sales)}</td><td className="r">{x.avgDaysToPay != null ? `${Math.round(x.avgDaysToPay)} d${x.method === 'fifo' ? ' (est.)' : ''}` : 'n/a'}</td><td className="r">{inr(x.outstanding)}</td><td className="r">{inr(x.netContribution)}</td></tr>)}

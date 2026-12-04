@@ -11,7 +11,7 @@ export function findLeakage(ix: BooksIndex, from: string, to: string): Finding[]
   const mp = monthlyPL(ix, from, to);
   const n = mp.months.length;
 
-  // 1 — supplier rate creep, per supplier + item
+  // 1, supplier rate creep, per supplier + item
   const series = new Map<string, { date: string; rate: number; qty: number }[]>();
   for (const v of ix.posted) {
     if (v.baseType !== 'purchase' || !v.party || v.date < from || v.date > to) continue;
@@ -37,7 +37,7 @@ export function findLeakage(ix: BooksIndex, from: string, to: string): Finding[]
     }
   }
 
-  // 2 — discounts / freight / wastage trending up as % of sales
+  // 2, discounts / freight / wastage trending up as % of sales
   const salesTotal = sum(mp.sales);
   for (const [ledger, arr] of Object.entries(mp.byLedger)) {
     if (!LEAK_NAMES.test(ledger) && !/discount allowed/i.test(ledger)) continue;
@@ -50,7 +50,7 @@ export function findLeakage(ix: BooksIndex, from: string, to: string): Finding[]
       out.push({ id: `leak-ratio-${ledger}`, area: 'leakage', severity: 'warning', title: `${ledger} is growing faster than sales`, impact: (r1 - r0) * salesTotal * (12 / n), detail: `Was ${(r0 * 100).toFixed(2)}% of sales, now ${(r1 * 100).toFixed(2)}%.`, action: 'Find what changed: approvals, policy, or a specific customer/route.' });
     }
   }
-  // 2b — any expense ledger outpacing sales materially
+  // 2b, any expense ledger outpacing sales materially
   if (n >= 6 && salesTotal > 0) {
     const t = Math.max(2, Math.floor(n / 3));
     const salesGrowth = mean(mp.sales.slice(-t)) / Math.max(1, mean(mp.sales.slice(0, t))) - 1;
@@ -67,7 +67,7 @@ export function findLeakage(ix: BooksIndex, from: string, to: string): Finding[]
     }
   }
 
-  // 3 — possible duplicate supplier bills
+  // 3, possible duplicate supplier bills
   const seen = new Map<string, { date: string; id: string; number: string }>();
   const dupes: { party: string; amount: number; a: string; b: string }[] = [];
   const bills = ix.posted.filter((v) => v.baseType === 'purchase' && v.party && v.date >= from && v.date <= to).sort((a, b) => (a.date < b.date ? -1 : 1));
@@ -83,7 +83,7 @@ export function findLeakage(ix: BooksIndex, from: string, to: string): Finding[]
     out.push({ id: 'leak-duplicates', area: 'leakage', severity: 'warning', title: `${dupes.length} possible duplicate supplier bill${dupes.length > 1 ? 's' : ''}`, impact: sum(dupes.map((d) => d.amount)), detail: dupes.slice(0, 4).map((d) => `${d.party}: ${fmtInr(d.amount)} (bills ${d.a} & ${d.b})`).join('; '), action: 'Check each pair against the supplier statements before paying.', evidence: { pairs: dupes.slice(0, 20) } });
   }
 
-  // 4 — unusual journals into expenses: round amounts, month-end, outliers
+  // 4, unusual journals into expenses: round amounts, month-end, outliers
   const odd: { v: string; date: string; amount: number; why: string; ledger: string }[] = [];
   const spendStats = new Map<string, { m: number; s: number }>();
   for (const [ledger, arr] of Object.entries(mp.byLedger)) spendStats.set(ledger, { m: mean(arr), s: std(arr) });
@@ -101,7 +101,7 @@ export function findLeakage(ix: BooksIndex, from: string, to: string): Finding[]
   }
   if (odd.length) {
     odd.sort((a, b) => b.amount - a.amount);
-    out.push({ id: 'leak-journals', area: 'leakage', severity: 'info', title: `${odd.length} unusual journal entr${odd.length > 1 ? 'ies' : 'y'} into expenses`, impact: sum(odd.slice(0, 5).map((o) => o.amount)) * 0.1, detail: odd.slice(0, 4).map((o) => `${o.date} ${o.ledger} ${fmtInr(o.amount)} — ${o.why}`).join('; '), action: 'Ask for supporting documents for these journals.', evidence: { entries: odd.slice(0, 30) } });
+    out.push({ id: 'leak-journals', area: 'leakage', severity: 'info', title: `${odd.length} unusual journal entr${odd.length > 1 ? 'ies' : 'y'} into expenses`, impact: sum(odd.slice(0, 5).map((o) => o.amount)) * 0.1, detail: odd.slice(0, 4).map((o) => `${o.date} ${o.ledger} ${fmtInr(o.amount)}, ${o.why}`).join('; '), action: 'Ask for supporting documents for these journals.', evidence: { entries: odd.slice(0, 30) } });
   }
 
   return out.sort((a, b) => b.impact - a.impact);

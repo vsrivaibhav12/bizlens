@@ -41,7 +41,8 @@ Rules:
 
 ## Money and numbers
 
-- Rupees with Indian grouping (`12,50,000`). `inr()` for compact, `inrFull()` for exact. Never a bare number where money is meant.
+- Rupees with Indian grouping (`12,50,000`). Above a lakh use `L` and `Cr` (`₹4.56 L`, `₹1.07 Cr`); below a lakh write the exact amount (`₹76,500`). Never `K`. `inr()` and `fmtInr()` do this and must agree. Chart axes follow the same units (`₹15 L`). Never a bare number where money is meant.
+- A yearly impact says so: "about ₹1.52 L a year".
 - **Missing or not applicable shows `n/a`**, never a dash, a zero or a blank. A zero is a claim; `n/a` is honest.
 - Negative money is shown with a minus and the `neg` style, not in brackets.
 - **No invented numbers.** Every figure comes from Tally, from something the owner typed, or from a stated calculation. The explanation text is written by rules in the engine (`packages/engine/src/story.ts`), not by an AI, so it cannot make up a figure. Every number a sentence quotes is also listed in that line's `figures`, and a test checks it.
@@ -54,7 +55,7 @@ Rules:
 - **One job per card.** A card gives one answer, one number or one chart. If a card needs a table, the table is behind "show details".
 - Cards use `--radius` 12px, a 1px `--line` border and a barely visible shadow. No heavy shadows, no gradients.
 - Charts: at most one per question, and only when the data supports it (for example the monthly trend needs at least four complete months). A pie is used only for a share of a whole that adds up.
-- Every chart has a one-line caption saying what to see in it, and an accessible label.
+- Every chart has a title that says what it shows and an accessible label. A chart that needs reading help (the monthly trend, the cash line) also gets one plain line under the title.
 
 ## Showing the work (Planned)
 
