@@ -10,7 +10,12 @@ import { fmtInr, fmtPct } from './util.ts';
  * values, lists the figures it quotes (so tests can check them), and describes what moved, never why.
  */
 export type PageKey = 'home' | 'costs' | 'customers' | 'products' | 'cash' | 'decisions';
-export interface StoryLine { text: string; figures: { key: string; value: number }[]; tone?: 'good' | 'warn' | 'bad' }
+export type FigureUnit = 'rupees' | 'rupeesPerMonth' | 'per100' | 'percent' | 'days' | 'times' | 'week';
+/** Where a quoted figure can be opened down to its books: a total, a ledger or a stock item. */
+export type FigureSource = { kind: 'figure'; key: string; label: string } | { kind: 'ledger'; name: string } | { kind: 'item'; name: string };
+export interface FigureInfo { label: string; unit: FigureUnit; source?: FigureSource }
+export interface StoryFigure extends Partial<FigureInfo> { key: string; value: number }
+export interface StoryLine { text: string; figures: StoryFigure[]; tone?: 'good' | 'warn' | 'bad' }
 export interface StoryAction { text: string; impactPerYear: number | null; page?: PageKey; basis: string }
 export interface Slice { label: string; value: number; kind: 'variable' | 'fixed' | 'tax' | 'profit' | 'other' }
 export interface CashLine { weeks: { week: number; closing: number }[]; minWeek: number; minCash: number }
@@ -71,7 +76,57 @@ export function figureValue(key: string, b: Bundle): number | null {
 
 /** The house style: no em dashes in anything an owner reads. */
 const tidy = (s: string) => s.replace(/\s+—\s+/g, ', ').replace(/—/g, '-');
-const line = (text: string, figures: StoryLine['figures'] = [], tone?: StoryLine['tone']): StoryLine => ({ text: tidy(text), figures, ...(tone ? { tone } : {}) });
+/** What a quoted figure is called, how to write it and where it traces to. Null for a key the engine does not know. */
+export function figureInfo(key: string): FigureInfo | null {
+  const i = key.indexOf(':');
+  if (i > 0) {
+    const name = key.slice(i + 1);
+    switch (key.slice(0, i)) {
+      case 'customerDays': return { label: `Days ${name} takes to pay`, unit: 'days', source: { kind: 'ledger', name } };
+      case 'customerLoss': return { label: `What ${name} costs you after credit`, unit: 'rupees', source: { kind: 'ledger', name } };
+      case 'itemMargin': return { label: `Margin on ${name}`, unit: 'percent', source: { kind: 'item', name } };
+      case 'itemShare': return { label: `${name} as a share of item sales`, unit: 'percent', source: { kind: 'item', name } };
+      case 'itemPrice': return { label: `Price change on ${name}`, unit: 'percent', source: { kind: 'item', name } };
+      case 'fixedLedger': return { label: `${name}, fixed part`, unit: 'rupeesPerMonth', source: { kind: 'ledger', name } };
+      case 'variableLedger': return { label: `${name}, part that moves with sales`, unit: 'rupeesPerMonth', source: { kind: 'ledger', name } };
+      default: return null;
+    }
+  }
+  const money = (label: string, source?: FigureSource): FigureInfo => ({ label, unit: 'rupees', ...(source ? { source } : {}) });
+  const month = (label: string, source?: FigureSource): FigureInfo => ({ label, unit: 'rupeesPerMonth', ...(source ? { source } : {}) });
+  const rs = (label: string): FigureInfo => ({ label, unit: 'per100' });
+  const pc = (label: string): FigureInfo => ({ label, unit: 'percent' });
+  switch (key) {
+    case 'salesPerMonth': return month('Sales', { kind: 'figure', key: 'revenue', label: 'Sales' });
+    case 'profitPerMonth': return month('Profit after all costs and tax');
+    case 'variablePer100': return rs('Costs that move with sales');
+    case 'fixedPer100': return rs('Costs that stay the same');
+    case 'taxPer100': return rs('Tax');
+    case 'profitPer100': return rs('Left as profit');
+    case 'costsPer100': return rs('All costs and tax');
+    case 'otherIncomePer100': return rs('Other income');
+    case 'breakEvenSales': return month('Sales needed to cover all costs');
+    case 'marginOfSafety': return pc('How far sales could fall before you make a loss');
+    case 'topCustomerShare': return pc('Biggest customer as a share of sales');
+    case 'totalOutstanding': return money('Owed to you', { kind: 'figure', key: 'receivables', label: 'Owed to you' });
+    case 'totalOverdue': return money('Past its credit period');
+    case 'top3Share': return pc('Top 3 customers as a share of sales');
+    case 'stockValue': return money('Stock held', { kind: 'figure', key: 'inventory', label: 'Stock' });
+    case 'deadValue': return money('Stock not sold in 6 months');
+    case 'deadShare': return pc('Share of stock not sold in 6 months');
+    case 'excessValue': return money('Stock beyond 90 days of sales');
+    case 'minCash': return money('Lowest cash in the next 13 weeks');
+    case 'minWeek': return { label: 'Week of the lowest cash', unit: 'week' };
+    case 'conservativeMinCash': return money('Lowest cash if customers pay slower');
+    case 'collectionsAtRisk': return money('Collections that may arrive late');
+    case 'headroom': return money('Bank limit not yet used');
+    case 'loanCover': return { label: 'Earnings compared with loan payments', unit: 'times' };
+    case 'tenPercentSales': return month('Profit added by 10% more sales');
+    case 'onePercentPrice': return month('Profit added by 1% higher prices');
+    default: return null;
+  }
+}
+const line = (text: string, figures: StoryLine['figures'] = [], tone?: StoryLine['tone']): StoryLine => ({ text: tidy(text), figures: figures.map((f) => ({ ...f, ...(figureInfo(f.key) ?? {}) })), ...(tone ? { tone } : {}) });
 const action = (text: string, impactPerYear: number | null, basis: string, page?: PageKey): StoryAction => ({ text: tidy(text), impactPerYear: impactPerYear != null && impactPerYear > 0 ? impactPerYear : null, basis: tidy(basis), ...(page ? { page } : {}) });
 const byImpact = (a: StoryAction[]) => [...a].sort((p, q) => (q.impactPerYear ?? -1) - (p.impactPerYear ?? -1));
 const fig = (key: string, b: Bundle) => ({ key, value: figureValue(key, b)! });

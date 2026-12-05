@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { ChevronDown, Info } from 'lucide-react';
-import { inr } from './fmt';
-import type { PageKey, PageStory } from './story';
+import { inr, pct } from './fmt';
+import { useTrace } from './ui';
+import type { PageKey, PageStory, StoryFigure } from './story';
 
 /** Page frame: one message per page header, actions at the right. */
 export function Page({ title, sub, actions, children }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
@@ -61,21 +62,64 @@ export function Empty2({ title, children, action }: { title: string; children?: 
 }
 
 /** The shared layout of every owner page: the answer, a chart, what it means, what you can do, then detail. */
+/** How a quoted figure is written: the same units the sentence used. */
+export function figureText(f: StoryFigure): string {
+  const v = f.value;
+  switch (f.unit) {
+    case 'rupees': return inr(v);
+    case 'rupeesPerMonth': return `${inr(v)} a month`;
+    case 'per100': return `₹${Math.round(v)} of every ₹100`;
+    case 'percent': return pct(v, Math.abs(v) < 0.1 && v !== 0 ? 1 : 0);
+    case 'days': return `${Math.round(v)} days`;
+    case 'times': return `${v.toFixed(1)}×`;
+    case 'week': return `Week ${Math.round(v)}`;
+    default: return String(v);
+  }
+}
+
+/** The numbers behind one sentence, shown in place. Each can be opened down to the books it is made from. */
+function Behind({ id, figures, basis }: { id: string; figures?: StoryFigure[]; basis?: string }) {
+  const t = useTrace();
+  const open = (f: StoryFigure) => { const s = f.source; if (!s) return; if (s.kind === 'figure') t.figure(s.key, s.label); else if (s.kind === 'ledger') t.ledger(s.name); else t.item(s.name); };
+  return <div className="behind" id={id}>
+    {basis && <p className="sub" style={{ margin: 0 }}>{basis}</p>}
+    {figures && figures.length > 0 && <dl>{figures.map((f) => <div key={f.key}><dt>{f.label ?? f.key}</dt><dd className="num">{figureText(f)}{f.source && <button className="link" onClick={() => open(f)}>See where it comes from</button>}</dd></div>)}</dl>}
+  </div>;
+}
+
+/** A line of the story that opens in place to show its numbers. No navigation, so the reader keeps their place. */
+function Expand({ id, className, children, figures, basis, what }: { id: string; className?: string; children: ReactNode; figures?: StoryFigure[]; basis?: string; what: string }) {
+  const [open, setOpen] = useState(false);
+  const can = Boolean((figures && figures.length) || basis);
+  return <li className={`${className ?? ''} ${open ? 'open' : ''}`}>
+    {children}
+    {can && <button className="more" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>{open ? 'Hide' : what}<ChevronDown size={14} aria-hidden /></button>}
+    {can && open && <Behind id={id} figures={figures} basis={basis} />}
+  </li>;
+}
+
+function AnswerNumbers({ s }: { s: PageStory }) {
+  const [open, setOpen] = useState(false);
+  const id = `why-${s.key}-answer`;
+  return <div className="answer-more"><button className="more" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show the numbers'}<ChevronDown size={14} aria-hidden /></button>{open && <Behind id={id} figures={s.answer.figures} />}</div>;
+}
+
 export function QuestionPage({ s, figures, chart, children, actions }: { s: PageStory; figures?: ReactNode; chart?: ReactNode; children?: ReactNode; actions?: ReactNode }) {
   const id = /#\/c\/(\d+)/.exec(window.location.hash)?.[1];
   const go = (p?: PageKey) => (p && id ? `#/c/${id}/${p}` : undefined);
   return <Page title={s.question} actions={actions}>
     <p className={`answer ${s.answer.tone ?? ''}`}>{s.answer.text}</p>
+    {s.answer.figures.length > 0 && <AnswerNumbers s={s} />}
     {figures}
     {chart && <Panel>{chart}</Panel>}
     {s.meaning.length > 0 && <Panel title="What this means">
-      <ul className="say">{s.meaning.map((m, i) => <li key={i} className={m.tone ?? ''}><span className="mk" /><span>{m.text}</span></li>)}</ul>
+      <ul className="say">{s.meaning.map((m, i) => <Expand key={i} id={`why-${s.key}-m${i}`} className={m.tone ?? ''} figures={m.figures} what="Show the numbers"><span className="mk" /><span className="tx">{m.text}</span></Expand>)}</ul>
     </Panel>}
     {s.actions.length > 0 && <Panel title="What you can do">
       <ul className="acts">{s.actions.map((a, i) => {
         const href = go(a.page);
-        return <li key={i}>{href ? <a href={href} className="act-t">{a.text}</a> : <span className="act-t">{a.text}</span>}
-          {a.impactPerYear != null && <span className="act-v num" title={a.basis}>about {inr(a.impactPerYear)} a year</span>}</li>;
+        return <Expand key={i} id={`why-${s.key}-a${i}`} basis={a.basis} what="How this is worked out">{href ? <a href={href} className="act-t">{a.text}</a> : <span className="act-t">{a.text}</span>}
+          {a.impactPerYear != null && <span className="act-v num">about {inr(a.impactPerYear)} a year</span>}</Expand>;
       })}</ul>
     </Panel>}
     {children}

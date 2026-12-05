@@ -57,9 +57,11 @@ Rules:
 - Charts: at most one per question, and only when the data supports it (for example the monthly trend needs at least four complete months). A pie is used only for a share of a whole that adds up.
 - Every chart has a title that says what it shows and an accessible label. A chart that needs reading help (the monthly trend, the cash line) also gets one plain line under the title.
 
-## Showing the work (Planned)
+## Showing the work
 
-Today the owner clicks a figure to open a drawer that traces it to its vouchers. **Planned:** let each answer card expand in place to show the figures and vouchers behind it, instead of opening a drawer or a new page. Keep the same trace content; change only where it appears. Cards should grow, not navigate, so the owner never loses their place.
+Every sentence on a question page that quotes numbers can be opened in place: "Show the numbers" lists each figure with a plain label and the same unit the sentence used. The answer line works the same way, and each action has "How this is worked out". Where a figure comes from the books, "See where it comes from" opens the existing trace down to the ledger, stock item or vouchers. The card grows; the owner never leaves the page.
+
+The labels, units and trace targets are written by the engine (`figureInfo` in `packages/engine/src/story.ts`), never by the web app, and a test checks that every figure a story quotes has them.
 
 ## Confirming destructive actions
 
