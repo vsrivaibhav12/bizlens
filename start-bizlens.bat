@@ -34,11 +34,10 @@ if %errorlevel% equ 0 (
     exit /b 1
 )
 
-set ALLOW_SIGNUP=1
-set BYPASS_AUTH=1
+set HOST=127.0.0.1
 
 echo Starting server (http://localhost:8080)...
-start "BizLens Server" cmd /k "set ALLOW_SIGNUP=1 && set BYPASS_AUTH=1 && npm run dev:server"
+start "BizLens Server" cmd /k "set HOST=127.0.0.1 && npm run dev:server"
 
 echo Starting web app (http://localhost:5173)...
 start "BizLens Web" cmd /k "npm run dev:web"

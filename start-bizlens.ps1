@@ -31,11 +31,10 @@ if (Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyCont
     exit 1
 }
 
-$env:ALLOW_SIGNUP = "1"
-$env:BYPASS_AUTH = "1"
+$env:HOST = "127.0.0.1"
 
 Write-Host "Starting server (http://localhost:8080)..." -ForegroundColor Green
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "Set-Location '$platform'; $env:ALLOW_SIGNUP='1'; $env:BYPASS_AUTH='1'; npm run dev:server" -WindowStyle Normal
+Start-Process powershell -ArgumentList "-NoExit", "-Command", "Set-Location '$platform'; $env:HOST='127.0.0.1'; npm run dev:server" -WindowStyle Normal
 
 Write-Host "Starting web app (http://localhost:5173)..." -ForegroundColor Green
 Start-Process powershell -ArgumentList "-NoExit", "-Command", "Set-Location '$platform'; npm run dev:web" -WindowStyle Normal
